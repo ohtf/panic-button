@@ -20,6 +20,9 @@ theme:
   variant: modern
   logo: assets/logo.svg
   favicon: assets/logo.svg
+  font:
+    text: Atkinson Hyperlegible Next
+    code: Atkinson Hyperlegible Mono
   features:
     - content.code.copy
     - content.action.edit
