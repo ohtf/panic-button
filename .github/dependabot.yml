@@ -1,8 +1,12 @@
 version: 2
 
 updates:
+  # The fuzz crate has its own lockfile and builds panic-button by path, so
+  # it must move with the workspace: one pull request covers both.
   - package-ecosystem: "cargo"
-    directory: "/"
+    directories:
+      - "/"
+      - "/fuzz"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -19,6 +23,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      # Everything else (major updates, including 0.x minor bumps): one pull
+      # request per dependency, for both directories.
+      one-dependency-everywhere:
+        group-by: dependency-name
 
   - package-ecosystem: "github-actions"
     directory: "/"
