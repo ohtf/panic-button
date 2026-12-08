@@ -52,8 +52,8 @@ hkdf = "0.13"
 http = "1"
 hyper-util = { version = "0.1.21", default-features = false, features = ["client-proxy", "client-proxy-system"] }
 if-addrs = "0.15"
-jiff = "0.2.44"
-mdns-sd = "0.21"
+jiff = "1.0.3"
+mdns-sd = "0.22"
 minicbor = { version = "2", features = ["alloc"] }
 rand_chacha = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
