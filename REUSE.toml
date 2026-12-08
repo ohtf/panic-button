@@ -35,3 +35,11 @@ path = ["apps/desktop/src-tauri/icons/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Open Health Technology Foundation contributors"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# Self-hosted OHTF typefaces, copied unchanged from the openhealthtechnology.org
+# website repository. Each family's OFL.txt sits beside its font files.
+[[annotations]]
+path = "docs/assets/fonts/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next)", "2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono)"]
+SPDX-License-Identifier = "OFL-1.1"
