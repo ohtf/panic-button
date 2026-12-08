@@ -9,7 +9,7 @@
 //! Local time lives here rather than in the core, which only knows UTC.
 
 use jiff::civil::{Time, Weekday};
-use jiff::{ToSpan, Zoned};
+use jiff::{ToSpan, ZonedDateTime};
 
 /// A parsed weekly schedule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +55,7 @@ pub fn parse(s: &str) -> Result<Weekly, String> {
 }
 
 /// The most recent slot at or before `now`, in Unix ms.
-pub fn last_slot(w: Weekly, now: &Zoned) -> Option<u64> {
+pub fn last_slot(w: Weekly, now: &ZonedDateTime) -> Option<u64> {
     let today = now.date();
     let back = (i64::from(today.weekday().to_monday_zero_offset())
         - i64::from(w.day.to_monday_zero_offset()))
@@ -64,7 +64,7 @@ pub fn last_slot(w: Weekly, now: &Zoned) -> Option<u64> {
     loop {
         let slot = date
             .to_datetime(w.time)
-            .to_zoned(now.time_zone().clone())
+            .to_zoned_datetime(now.time_zone().clone())
             .ok()?;
         if slot.timestamp() <= now.timestamp() {
             return u64::try_from(slot.timestamp().as_millisecond()).ok();
@@ -116,7 +116,7 @@ pub fn counts_for(slot: u64, started: u64) -> bool {
 mod tests {
     use super::*;
 
-    fn zoned(s: &str) -> Zoned {
+    fn zoned(s: &str) -> ZonedDateTime {
         s.parse().expect("zoned")
     }
 

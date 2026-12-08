@@ -566,7 +566,7 @@ impl Runtime {
                 return;
             }
         };
-        let Some(slot) = last_slot(w, &jiff::Zoned::now()) else {
+        let Some(slot) = last_slot(w, &jiff::ZonedDateTime::now()) else {
             return;
         };
         let wall = wall_now();
