@@ -155,6 +155,13 @@ pub fn tls_config(ca_pem: Option<&Path>) -> Arc<rustls::ClientConfig> {
             Err(e) => tracing::warn!("relay_ca_pem {}: {e}", p.display()),
         }
     }
+    // rustls 0.23.48 deprecates the *ring* provider because it has no
+    // post-quantum key exchange. We keep it: everything sent to a relay is
+    // already sealed end to end with the group key, so TLS protects only
+    // metadata, and *ring* builds without a C toolchain on every target
+    // (aws-lc-rs needs CMake). Revisit with rustls 0.24
+    // (`spec/06-relay.md`, Client behaviour).
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

@@ -74,7 +74,7 @@ Long-poll uses the same challenge and response via the two `auth` endpoints. It 
 
 - Connect to every configured relay URL. Prefer WebSocket. If the WebSocket upgrade fails (for example HTTP 400/403/501 from a proxy, or a timeout after the HTTP response), fall back to long-poll for that relay for 1 h, then retry WebSocket.
 - Honour the system proxy (Windows WinHTTP/WinINet proxy settings and PAC where feasible, `HTTPS_PROXY` on Unix). Support HTTP CONNECT. NTLM/Kerberos proxy auth is S for v1. If it is missing, document the workaround (proxy bypass rule for the relay host).
-- TLS: system root store, plus an optional `relay_ca_pem` in config for private CAs.
+- TLS: system root store, plus an optional `relay_ca_pem` in config for private CAs. The client uses rustls with the *ring* provider, which rustls deprecated in 0.23.48 for lacking post-quantum key exchange. Kept (2026-12-08) because relay traffic is already sealed end to end, so TLS protects only metadata, and *ring* builds on every target without a C toolchain. Revisit with rustls 0.24, or if aws-lc-rs builds as easily.
 - Reconnect with `RELAY_BACKOFF`. On reconnect, send `resume_cursor`.
 
 ## Operations
