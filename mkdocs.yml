@@ -20,6 +20,9 @@ theme:
   variant: modern
   logo: assets/logo.svg
   favicon: assets/logo.svg
+  # Atkinson Hyperlegible Next and Mono are self-hosted by the fonts.css in
+  # extra_css; false stops the theme loading them from Google Fonts.
+  font: false
   features:
     - content.code.copy
     - content.action.edit
@@ -29,6 +32,7 @@ theme:
     - search.highlight
 
 extra_css:
+  - stylesheets/fonts.css
   - stylesheets/extra.css
 
 nav:
