@@ -188,6 +188,20 @@ mod tests {
         assert!(rx.try_recv().is_err(), "nothing reached the core");
     }
 
+    /// PR-38: a busy TCP port falls back to an ephemeral one (which the
+    /// heartbeat advertises) rather than failing.
+    #[tokio::test]
+    async fn a_busy_tcp_port_falls_back_to_another() {
+        let blocker = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))
+            .await
+            .expect("bind");
+        let busy = blocker.local_addr().expect("addr").port();
+        let (tx, _rx) = mpsc::channel(8);
+        let d = TcpDriver::start(busy, tx).await.expect("started");
+        assert_ne!(d.port(), busy);
+        assert_ne!(d.port(), 0);
+    }
+
     #[tokio::test]
     async fn frames_round_trip_over_loopback() {
         let (tx, mut rx) = mpsc::channel(8);

@@ -127,3 +127,41 @@ impl Net {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PR-36 (`spec/03-protocol.md`, Transports): a UDP port held by
+    /// another program at start is tried again every second, so Panic
+    /// Button gets it once it is free. Linux only: Windows lets a socket
+    /// with SO_REUSEADDR take a busy port, so there is nothing to wait for.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_busy_udp_port_is_tried_again() {
+        let blocker = std::net::UdpSocket::bind("0.0.0.0:0").expect("bind");
+        let port = blocker.local_addr().expect("addr").port();
+        let freed = std::time::Instant::now();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1_500));
+            drop(blocker);
+        });
+        let (tx, _rx) = mpsc::channel(64);
+        let cfg = NetConfig {
+            port,
+            mdns: false,
+            ..NetConfig::default()
+        };
+        let _net = Net::start(cfg, tx)
+            .await
+            .expect("started once the port was free");
+        assert!(freed.elapsed() >= std::time::Duration::from_secs(1));
+        assert_eq!(
+            std::net::UdpSocket::bind(("0.0.0.0", port))
+                .map_err(|e| e.kind())
+                .err(),
+            Some(std::io::ErrorKind::AddrInUse),
+            "Panic Button holds the port"
+        );
+    }
+}

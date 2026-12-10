@@ -60,4 +60,23 @@ mod tests {
         assert_eq!(alarm_digest(vec![a, b]), alarm_digest(vec![b, a]));
         assert_ne!(alarm_digest(vec![a]), alarm_digest(vec![a, b]));
     }
+
+    /// PR-58: the state digest ignores order, and changes with each of its
+    /// inputs, so peers that differ in any of them sync.
+    #[test]
+    fn state_digest_covers_certs_revocations_config_and_epoch() {
+        let (s1, s2) = (CertSerial([1; 16]), CertSerial([2; 16]));
+        let r = MsgId([3; 16]);
+        let d = |s: &[CertSerial], r: &[MsgId], v, e| state_digest(s.iter(), r.iter(), v, e);
+        let base = d(&[s1, s2], &[r], 4, 5);
+        assert_eq!(base, d(&[s2, s1], &[r], 4, 5));
+        for other in [
+            d(&[s1], &[r], 4, 5),
+            d(&[s1, s2], &[], 4, 5),
+            d(&[s1, s2], &[r], 6, 5),
+            d(&[s1, s2], &[r], 4, 6),
+        ] {
+            assert_ne!(base, other);
+        }
+    }
 }

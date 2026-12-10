@@ -1127,3 +1127,235 @@ fn a_recovered_admin_cert_makes_a_member_an_admin() {
         );
     }
 }
+
+/// Messages for the rule tests below: signed with a real member's keys, as
+/// a misbehaving insider (or a copy of that member's key) would send them.
+mod forged {
+    use panic_button::crypto::{open_envelope, sign_body};
+    use panic_button::proto::{Body, Cbor, MsgId, Payload};
+    use panic_button_sim::World;
+    use panic_button_sim::props::forge;
+
+    /// A sealed message from `node`, in its practice's current key.
+    pub fn sealed(w: &World, node: usize, id: u8, payload: Payload) -> Vec<u8> {
+        forge(w, 0, w.keys(node), MsgId([id; 16]), payload)
+    }
+
+    /// An open (signed, unencrypted) message from `node`.
+    pub fn open(w: &World, node: usize, id: u8, payload: Payload) -> Vec<u8> {
+        let body = Body {
+            msg_id: MsgId([id; 16]),
+            created_at: panic_button_sim::world::WALL_BASE + w.now,
+            sender: w.device_id(node),
+            payload,
+        };
+        open_envelope(w.practices[0].practice_id, &sign_body(w.keys(node), &body)).to_cbor()
+    }
+}
+
+fn attacker() -> SocketAddrV4 {
+    SocketAddrV4::new(Ipv4Addr::new(10, 0, 9, 9), 47474)
+}
+
+/// PR-28 and PR-35 (`spec/rule-coverage.md`): practice settings and
+/// revocations are an admin's to send. A member's are ignored and counted.
+#[test]
+fn a_members_practice_settings_and_revocations_are_ignored() {
+    use panic_button::core::io::DropReason;
+    use panic_button::proto::{Payload, PracticeConfig, PracticeSettings, Revocation};
+    let mut w = World::new(WorldSpec::flat(4, 37));
+    w.run_until(WARMUP);
+    let before: Vec<_> = (0..4)
+        .map(|i| w.core(i).expect("core").practice_settings().1)
+        .collect();
+    let refused = |w: &World| -> u64 {
+        (0..4)
+            .filter_map(|i| {
+                w.core(i)?
+                    .diagnostics()
+                    .get(&DropReason::NotAuthorised)
+                    .copied()
+            })
+            .sum()
+    };
+    let n = refused(&w);
+    let settings = forged::sealed(
+        &w,
+        3,
+        0x51,
+        Payload::PracticeConfig(PracticeConfig {
+            version: 99,
+            settings: PracticeSettings {
+                hold_ms: Some(3000),
+                ..Default::default()
+            },
+        }),
+    );
+    let victim = w.device_id(2);
+    let serial = w.persisted(2).own_serial.expect("node 2 has a cert");
+    let revoke = forged::open(
+        &w,
+        3,
+        0x52,
+        Payload::Revocation(Revocation {
+            target_serial: serial,
+            target_device: victim,
+            cascade: true,
+            reason: "member says so".into(),
+            new_epoch: 1,
+        }),
+    );
+    let t = w.now;
+    w.inject_segment(t, 0, attacker(), settings);
+    w.inject_segment(t, 0, attacker(), revoke);
+    w.run_for(10_000);
+    for i in 0..4 {
+        let c = w.core(i).expect("core");
+        assert_eq!(
+            c.practice_settings().1,
+            before[i],
+            "node {i} took a member's settings"
+        );
+        assert!(
+            c.trust()
+                .is_some_and(|t| t.is_member(&victim, w.wall_of(i))),
+            "node {i} took a member's revocation"
+        );
+        assert_eq!(c.current_epoch(), Some(0), "node {i} rotated");
+    }
+    assert!(refused(&w) > n, "the refusals were not counted");
+}
+
+/// PR-22: an alarm of a kind this version does not know is still a call
+/// for help (`spec/03-protocol.md`, AlarmRaised).
+#[test]
+fn an_unknown_alarm_kind_alerts_as_help() {
+    use panic_button::proto::{AlarmKind, AlarmRaised, MsgId, Payload, Source};
+    let mut w = World::new(WorldSpec::flat(4, 39));
+    w.run_until(WARMUP);
+    let id = MsgId([0x53; 16]);
+    let raised = forged::sealed(
+        &w,
+        1,
+        0x53,
+        Payload::AlarmRaised(AlarmRaised {
+            alarm_id: id,
+            kind: AlarmKind::Other(9),
+            drill: false,
+            room: "Room 1".into(),
+            user_display: "User 1".into(),
+            device_label: "N1".into(),
+            source: Source::Button,
+        }),
+    );
+    let t = w.now;
+    w.inject(t, 0, attacker(), raised);
+    w.run_for(5_000);
+    let shown = w.shown(&id);
+    for i in [0, 2, 3] {
+        assert!(shown.contains_key(&i), "node {i} did not alert: {shown:?}");
+    }
+}
+
+/// PR-52: an event that arrives before its alarm is held, then applied
+/// when the alarm arrives.
+#[test]
+fn an_event_before_its_alarm_is_applied_when_the_alarm_arrives() {
+    use panic_button::proto::{
+        AlarmEvent, AlarmKind, AlarmRaised, EventDetail, EventKind, MsgId, Payload, Source,
+    };
+    let mut w = World::new(WorldSpec::flat(4, 41));
+    w.run_until(WARMUP);
+    let id = MsgId([0x54; 16]);
+    let coming = forged::sealed(
+        &w,
+        2,
+        0x55,
+        Payload::AlarmEvent(AlarmEvent {
+            alarm_id: id,
+            event: EventKind::Responding,
+            user_display: "User 2".into(),
+            detail: EventDetail::None,
+        }),
+    );
+    let raised = forged::sealed(
+        &w,
+        1,
+        0x54,
+        Payload::AlarmRaised(AlarmRaised {
+            alarm_id: id,
+            kind: AlarmKind::Help,
+            drill: false,
+            room: "Room 1".into(),
+            user_display: "User 1".into(),
+            device_label: "N1".into(),
+            source: Source::Button,
+        }),
+    );
+    // Node 3 alone, and cut off so it cannot fetch the alarm itself.
+    let t = w.now;
+    w.at(
+        t,
+        WorldEvent::Link {
+            node: 3,
+            segment: 0,
+            up: false,
+        },
+    );
+    w.inject(t + 10, 3, attacker(), coming);
+    w.run_for(2_000);
+    assert!(
+        view_of(&w, 3, &id).is_none(),
+        "an event alone made an alarm"
+    );
+    let t = w.now;
+    w.inject(t, 3, attacker(), raised);
+    w.run_for(1_000);
+    let v = view_of(&w, 3, &id).expect("the alarm arrived");
+    assert_eq!(v.coming, vec!["User 2".to_string()]);
+}
+
+/// PR-31: a computer asking to join stops after 10 minutes.
+#[test]
+fn a_join_request_stops_after_10_minutes() {
+    let mut spec = WorldSpec::flat(3, 43);
+    spec.nodes[2].enrolled = false;
+    let mut w = World::new(spec);
+    w.run_until(WARMUP);
+    w.act_now(
+        2,
+        UserAction::StartJoin {
+            practice_hint: None,
+        },
+    );
+    w.run_for(MINUTE);
+    assert!(w.core(2).expect("core").joining().is_some());
+    w.run_for(10 * MINUTE);
+    assert!(
+        w.core(2).expect("core").joining().is_none(),
+        "still asking after 11 minutes"
+    );
+}
+
+/// PR-57: a test alarm resolves itself a minute after it starts.
+#[test]
+fn a_test_alarm_resolves_itself_after_a_minute() {
+    let mut w = World::new(WorldSpec::flat(4, 45));
+    w.run_until(WARMUP);
+    w.act_now(0, UserAction::RunDrill);
+    w.run_for(1_000);
+    let id = w.last_alarm_of(0).expect("test alarm raised");
+    let open = |w: &World, i| view_of(w, i, &id).is_some_and(|v| v.state == AlarmPhase::Open);
+    assert!((0..4).all(|i| open(&w, i)));
+    w.run_for(55_000);
+    assert!((0..4).all(|i| open(&w, i)), "closed before the minute");
+    w.run_for(10_000);
+    for i in 0..4 {
+        let v = view_of(&w, i, &id).expect("has the test alarm");
+        assert!(
+            matches!(v.state, AlarmPhase::Resolved { .. }),
+            "node {i}: {:?}",
+            v.state
+        );
+    }
+}

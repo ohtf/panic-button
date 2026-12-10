@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). Checked against the code on 2026-11-21.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). Checked against the code on 2026-11-21, and updated 2026-12-10.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -59,28 +59,28 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | PR-19 | Every message type encodes as specified | `tests/messages.rs` `every_message_type_round_trips_and_matches_golden`, `alarm_raised_round_trips`, `cert_round_trip` | Covered |
 | PR-20 | Unknown message types are dropped | `tests/messages.rs` `unknown_message_type_is_rejected` | Covered |
 | PR-21 | Heartbeats go by multicast, broadcast, unicast to `unicast_only` peers, and every relay | `sim:` `s1_flat_lan_30_nodes`, `s2_multicast_blocked_broadcast_allowed`, `s3_unicast_only_with_seed_peer`, `s6_wifi_isolation_with_relay` (each needs heartbeats by that path to turn green) | Covered |
-| PR-22 | Unknown alarm kinds are treated as help | `tests/messages.rs` `unknown_alarm_kind_survives_as_other` | Decoding covered; nothing checks that the core alerts for one |
+| PR-22 | Unknown alarm kinds are treated as help | `tests/messages.rs` `unknown_alarm_kind_survives_as_other`; `sim:` `an_unknown_alarm_kind_alerts_as_help` | Covered |
 | PR-23 | Only the origin may cancel; others' Cancelled is ignored | `core/alarm.rs` `p11_only_origin_cancels`; `prop:` `p2_p11_attacks`, P11 in every random world | Covered |
 | PR-24 | Resolved may come from any enrolled device | `sim:` `s8_asleep_through_alarm_sees_history_only` (node 1 resolves node 0's alarm) | Covered |
 | PR-25 | AlarmEvent names the sender: the person, else the computer's label, else its room | `sim:` `a_responder_without_a_user_name_is_named_by_its_computer` | Covered |
 | PR-26 | SyncResponse carries original envelopes, processed as if direct, path `sync` | `sim:` `s8_asleep_through_alarm_sees_history_only`, `s9_wakes_during_open_alarm_raised_10_minutes_ago`; P4 | Covered |
 | PR-27 | CertAnnounce when a device joins | `sim:` `s15_token_enrolment_with_stale_epoch`, `join_by_approval_on_the_lan` | Covered |
-| PR-28 | PracticeConfig: last writer wins by version, ties by higher msg_id; admins only | `sim:` `concurrent_practice_settings_converge_on_one` | Covered, except that a member's PracticeConfig is ignored on receipt (not tested) |
+| PR-28 | PracticeConfig: last writer wins by version, ties by higher msg_id; admins only | `sim:` `concurrent_practice_settings_converge_on_one`, `a_members_practice_settings_and_revocations_are_ignored` | Covered |
 | PR-29 | PresenceSummary: direct peers, at most 20 per message, split if needed | `tests/messages.rs` `presence_summary_holds_at_most_20_peers`; `sim:` `presence_summaries_are_split_at_20_peers` | Covered |
 | PR-30 | DeviceSettings: only the target applies it, newest wins, machine config wins, re-sent until shown; the setup name is the first admin's label | `sim:` `admin_assigns_label_and_room`; `agent/setup.rs` `the_setup_name_becomes_this_computers_name`; `gui:` (room change, "Changing to") | Covered |
-| PR-31 | JoinRequest: six-digit code from the keys; re-sent every 5 s for at most 10 minutes; practice id or zero id | `crypto/keys.rs` `join_code_is_six_digits`; `sim:` `join_by_approval_on_the_lan`; `core/time.rs` `constants_match_the_spec_tables` | Covered, except the 10-minute stop (not tested) |
+| PR-31 | JoinRequest: six-digit code from the keys; re-sent every 5 s for at most 10 minutes; practice id or zero id | `crypto/keys.rs` `join_code_is_six_digits`; `sim:` `join_by_approval_on_the_lan`, `a_join_request_stops_after_10_minutes`; `core/time.rs` `constants_match_the_spec_tables` | Covered |
 | PR-32 | JoinApproval carries cert chain, root key, name, key share and config | `sim:` `join_by_approval_on_the_lan`; `gui:` (C joins by approval) | Covered |
 | PR-33 | KeyShare key derivation, bound to recipient and epoch | `crypto/keyshare.rs` `round_trip_and_binding`, `rejects_low_order_point` | Covered |
 | PR-34 | A member shares an epoch only with a valid, unrevoked recipient | `sim:` `s15_token_enrolment_with_stale_epoch`; `prop:` `p6_revocation` | Covered |
-| PR-35 | Revocation is signed by an admin | `sim:` `promote_member_to_admin` (a new admin's revocation is honoured); `relay/state/tests.rs` `a_member_cannot_revoke` | Relay covered; a member's revocation being ignored by the core is not tested |
+| PR-35 | Revocation is signed by an admin | `sim:` `promote_member_to_admin` (a new admin's revocation is honoured), `a_members_practice_settings_and_revocations_are_ignored`; `relay/state/tests.rs` `a_member_cannot_revoke` | Covered |
 
 ### Delivery
 
 | ID | Rule | Tests | Status |
 |---|---|---|---|
-| PR-36 | UDP socket on the port, joins the multicast group on every interface, TTL 1, bind retried for 30 s | `tests/netns/run.sh` (real sockets, S1, S2) | Socket and group covered by netns; bind retry not tested |
+| PR-36 | UDP socket on the port, joins the multicast group on every interface, TTL 1, bind retried for 30 s | `tests/netns/run.sh` (real sockets, S1, S2); `net/mod.rs` `a_busy_udp_port_is_tried_again` (Linux) | Covered |
 | PR-37 | Broadcast to 255.255.255.255 and each directed broadcast address | `sim:` `s2_multicast_blocked_broadcast_allowed`; netns S2 | Covered |
-| PR-38 | TCP: length-prefixed frames, ephemeral port if busy, advertised in the heartbeat, 64 outbound connections | `net/tcp.rs` `frames_round_trip_over_loopback`; netns | Framing covered; port fallback and connection limit not tested |
+| PR-38 | TCP: length-prefixed frames, ephemeral port if busy, advertised in the heartbeat, 64 outbound connections | `net/tcp.rs` `frames_round_trip_over_loopback`, `a_busy_tcp_port_falls_back_to_another`; netns | Covered, except the connection limit |
 | PR-39 | mDNS discovery | none (netns runs with mDNS off) | Not tested |
 | PR-40 | Seed peers get unicast heartbeats and TCP | `sim:` `s3_unicast_only_with_seed_peer`; `gui:` (three copies on loopback by seed peers) | Covered |
 | PR-41 | Path classes: `lan_group`, `unicast_only`, `relay_only`, indirect | `core/peers.rs` `classes`; `net/udp.rs` `classification` | Covered |
@@ -99,13 +99,13 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | ID | Rule | Tests | Status |
 |---|---|---|---|
 | PR-51 | Alarm state is a function of the set of messages | `core/alarm.rs` `derivation_is_order_independent`; P4 | Covered |
-| PR-52 | Events before their AlarmRaised are held, and the alarm is requested | P4 in random worlds with loss and reordering | Indirect |
+| PR-52 | Events before their AlarmRaised are held, and the alarm is requested | `sim:` `an_event_before_its_alarm_is_applied_when_the_alarm_arrives`; P4 | Holding covered; the request for the alarm is indirect |
 | PR-53 | Closed is the earliest valid Resolved or origin's Cancelled, and stays closed | `core/alarm.rs` `earliest_closure_wins` | Covered |
 | PR-54 | Expired after `ALARM_MAX_LIFE` if not closed | `core/alarm.rs` `fr_alm_008_expiry_and_skew` | Covered |
 | PR-55 | Alerting rules; first seen after expiry goes to history without alerting | `sim:` `s8_asleep_through_alarm_sees_history_only`, `s9_wakes_during_open_alarm_raised_10_minutes_ago`; P5 | Covered |
 | PR-56 | Clock skew: age 0 if more than 5 minutes ahead; never dropped | `core/alarm.rs` `fr_alm_008_expiry_and_skew`; `prop:` `p9_clock_skew_up_to_10_minutes` | Covered |
-| PR-57 | Drills: Receipt with the alarm id, toast, no alert, RTT measured locally, resolved at 60 s | P12; `agent/schedule.rs` `coordinator_runs_and_admins_record_skips`; `gui:` (report "2 of 2") | No alert and the report covered; the 60 s auto-resolve is indirect |
-| PR-58 | Alarm digest and state digest | `core/digest.rs` `alarm_digest_is_order_independent` | Alarm digest covered; state digest not tested on its own |
+| PR-57 | Drills: Receipt with the alarm id, toast, no alert, RTT measured locally, resolved at 60 s | P12; `sim:` `a_test_alarm_resolves_itself_after_a_minute`; `agent/schedule.rs` `coordinator_runs_and_admins_record_skips`; `gui:` (report "2 of 2") | Covered |
+| PR-58 | Alarm digest and state digest | `core/digest.rs` `alarm_digest_is_order_independent`, `state_digest_covers_certs_revocations_config_and_epoch` | Covered |
 | PR-59 | A differing digest starts a rate-limited sync | `sim:` `s8`, `s9`; P4 | Covered |
 | PR-60 | After wake, network change or relay reconnect: heartbeat, then sync | `sim:` `s9_wakes_during_open_alarm_raised_10_minutes_ago`, `s12_relay_down_mid_alarm`, `inactive_session_takes_no_part_until_active_again` | Covered |
 | PR-61 | Red reasons | `core/status.rs` `fr_sts_003_red_reasons`; `sim:` `s7_wifi_isolation_without_relay_is_red`; P8 | Covered. "Core error" has no status reason |
@@ -200,4 +200,4 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 Not built: SE-10 alarm priority, SE-17 the cascade choice in the app, SE-22 the strength meter, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
 
-Not tested, or only indirectly: PR-06 (beyond the tag), PR-09, PR-22 (core), PR-28 and PR-35 (a member's message ignored), PR-31 (10-minute stop), PR-36 (bind retry), PR-38 (port fallback, connection limit), PR-39, PR-44, PR-46, PR-52, PR-57 (auto-resolve), PR-58 (state digest), PR-74 to PR-76, SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step), SE-34 (grace end).
+Not tested, or only indirectly: PR-06 (beyond the tag), PR-09, PR-38 (connection limit), PR-39, PR-44, PR-46, PR-52 (the request for the alarm), PR-74 to PR-76, SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step), SE-34 (grace end). Tests for nine more rules were added on 2026-12-10.
