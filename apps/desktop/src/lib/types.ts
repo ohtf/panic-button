@@ -6,6 +6,8 @@
 
 export type Level = "green" | "amber" | "red";
 
+export type PassphraseStrength = "too_short" | "weak" | "fair" | "strong";
+
 export interface Status {
   device: string;
   device_short: string;

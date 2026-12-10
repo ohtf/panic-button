@@ -14,6 +14,7 @@ import type {
   JoinView,
   PanicButtonEvent,
   Peer,
+  PassphraseStrength,
   PracticeSettings,
   Status,
   Token,
@@ -88,6 +89,9 @@ export const api = {
     invoke<{ token_id: string; expires_at: number; text: string }>("create_token", { days, label }),
   setRoom: (room: string) => invoke<void>("set_room", { room }),
   playTestSound: (pattern?: string) => invoke<void>("play_test_sound", { pattern }),
+  /** `context`: names anyone could guess, such as the practice's. */
+  passphraseStrength: (pass: string, context: string[]) =>
+    invoke<PassphraseStrength>("passphrase_strength", { pass, context }),
   showWindow: (label: string) => invoke<void>("show_window", { label }),
   hideWindow: (label: string) => invoke<void>("hide_window", { label }),
   quit: () => invoke<void>("quit"),

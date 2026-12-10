@@ -169,7 +169,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | SE-19 | Tokens short-lived, 30 days by default | none | The CLI's default is 30 days, the app's 7; not tested |
 | SE-20 | MSI token properties kept out of install logs | `msi:` "token kept out of the MSI log" | Covered (Windows runner) |
 | SE-21 | Flow A: practice id, root, epoch 0 key, admin cert for this device | `agent/setup.rs` `practice_then_token`; `gui:` | Covered |
-| SE-22 | Flow A: passphrase at least 12 characters, typed twice, strength meter | `crypto/recovery.rs` `short_passphrase_refused`; `gui:` (typed twice) | Covered, except the strength meter (not built) |
+| SE-22 | Flow A: passphrase at least 12 characters, typed twice, strength meter | `crypto/recovery.rs` `short_passphrase_refused`, `passphrase_strength_rewards_length_and_variety_not_patterns`; `gui:` (typed twice) | Covered. The meter (built 2026-12-10) is advice; it does not block a weak passphrase |
 | SE-23 | Flow A: kit is XChaCha20-Poly1305 under Argon2id (256 MiB, t 3, p 1); file plus printable page with QR code | `crypto/recovery.rs` `round_trip`, `wrong_passphrase_fails`, `weak_params_refused_by_open_kit` | Kit file covered; the printable page is not built |
 | SE-24 | Flow A: the root key is kept on no device | `agent/setup.rs` `the_root_key_is_not_kept_after_setup` | Covered |
 | SE-25 | Flow A: the passphrase is checked to open the kit before continuing | `agent/setup.rs` `practice_then_token` (setup fails otherwise) | Indirect |
@@ -198,6 +198,6 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 ## What is left
 
-Not built: SE-10 alarm priority, SE-22 the strength meter, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
+Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
 
 Not tested, or only indirectly: PR-06 (beyond the tag), PR-09, PR-38 (connection limit), PR-39, PR-44, PR-46, PR-52 (the request for the alarm), PR-74 to PR-76, SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step), SE-34 (grace end). Tests for nine more rules were added on 2026-12-10.

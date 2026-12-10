@@ -9,7 +9,7 @@ Have at least two admins, on two different computers, so one lost or broken comp
 Do this once, on the computer of the person who will be the first admin.
 
 1. In the Panic Button window, choose Set up a new practice.
-2. Enter the practice name, a name for this computer (for example "Practice Manager's PC"), and a recovery passphrase of at least 12 characters.
+2. Enter the practice name, a name for this computer (for example "Practice Manager's PC"), and a recovery passphrase of at least 12 characters. Several words that have nothing to do with the practice make a good one; the meter under the box says how easy it looks to guess.
 3. Choose where to save the recovery kit, then click Create practice. This takes a few seconds.
 4. Choose this computer's room, and try the practice hold. It does not alert anyone.
 

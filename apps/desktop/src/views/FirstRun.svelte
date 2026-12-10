@@ -11,6 +11,7 @@ try a practice hold that alerts nobody.
   import { onMount } from "svelte";
   import { api } from "../lib/api";
   import HoldButton from "../lib/HoldButton.svelte";
+  import PassphraseMeter from "../lib/PassphraseMeter.svelte";
   import type { AppInfo } from "../lib/types";
 
   let { info, ondone }: { info: AppInfo; ondone: () => void } = $props();
@@ -295,6 +296,7 @@ try a practice hold that alerts nobody.
       <span class="hint"
         >At least 12 characters. With the recovery kit, it restores admin access if this computer is lost.</span
       >
+      <PassphraseMeter {pass} context={[name, label]} />
     </div>
     <div class="field">
       <label for="pass2">Passphrase again</label>

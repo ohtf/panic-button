@@ -8,8 +8,9 @@ enrolment codes, and test alarms with their reports.
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, clock } from "../lib/api";
+  import PassphraseMeter from "../lib/PassphraseMeter.svelte";
   import StatusIcon from "../lib/StatusIcon.svelte";
-  import type { Device, DrillSummary, PracticeSettings, Token } from "../lib/types";
+  import type { Device, DrillSummary, PracticeSettings, Status, Token } from "../lib/types";
 
   let {
     joins = $bindable([]),
@@ -122,16 +123,22 @@ enrolment codes, and test alarms with their reports.
     !d.this_device && (d.status !== "green" || d.last_heard_ms === null || d.last_heard_ms > DAY);
   const shown = $derived(filter === "all" ? devices : devices.filter(attention));
   const tokenOf = (id: string | null) => tokens.find((t) => t.token_id === id)?.label;
+  let practiceName = $state("");
+  // Names anyone could guess, for the passphrase strength meter.
+  const guessable = $derived([practiceName, ...devices.filter((d) => d.this_device).map((d) => d.label)]);
 
   async function refresh() {
     try {
       let s: PracticeSettings;
-      [devices, tokens, reports, s] = await Promise.all([
+      let st: Status;
+      [devices, tokens, reports, s, st] = await Promise.all([
         api.devices(),
         api.tokens(),
         api.drillReports(),
         api.practiceSettings(),
+        api.status(),
       ]);
+      practiceName = st.practice ?? "";
       loadSettings(s);
       // The agent keeps join requests while the device repeats them, so a
       // restarted app still shows them.
@@ -609,7 +616,7 @@ enrolment codes, and test alarms with their reports.
     <div class="field narrow">
       <label for="kit-new-pass">New passphrase</label>
       <input id="kit-new-pass" type="password" bind:value={kitNewPass} autocomplete="new-password" />
-      <span class="hint">At least 12 characters.</span>
+      <PassphraseMeter pass={kitNewPass} context={guessable} />
     </div>
     <div class="field narrow">
       <label for="kit-new-pass2">New passphrase again</label>

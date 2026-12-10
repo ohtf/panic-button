@@ -80,6 +80,84 @@ pub fn check_passphrase(pass: &str) -> Result<(), CryptoError> {
     }
 }
 
+/// How hard a recovery passphrase looks to guess, for the strength meter
+/// (`spec/04-security.md`, flow A). Advice only: anything that passes
+/// [`check_passphrase`] is accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PassphraseStrength {
+    TooShort,
+    Weak,
+    Fair,
+    Strong,
+}
+
+/// Fragments that make a passphrase easy to guess, whatever else is in it.
+const COMMON: &[&str] = &[
+    "password",
+    "passphrase",
+    "panicbutton",
+    "panic button",
+    "qwerty",
+    "123456",
+    "letmein",
+    "iloveyou",
+    "welcome",
+];
+
+/// A rough estimate: bits from the length and the kinds of character
+/// used, not counting a character that repeats or continues a run of its
+/// predecessor (`aaaa`, `abcd`, `4321`). Weak if it contains a common
+/// fragment, or a word of four or more letters from `context` (the
+/// practice's name, this computer's name), which anyone could guess.
+/// Several ordinary words make a strong passphrase.
+pub fn passphrase_strength(pass: &str, context: &[&str]) -> PassphraseStrength {
+    let chars: Vec<char> = pass.chars().collect();
+    if chars.len() < MIN_PASSPHRASE_CHARS {
+        return PassphraseStrength::TooShort;
+    }
+    let lower = pass.to_lowercase();
+    let guessable = context
+        .iter()
+        .flat_map(|c| c.split(|ch: char| !ch.is_alphanumeric()))
+        .filter(|w| w.chars().count() >= 4)
+        .map(str::to_lowercase);
+    if COMMON.iter().any(|c| lower.contains(c)) || guessable.into_iter().any(|w| lower.contains(&w))
+    {
+        return PassphraseStrength::Weak;
+    }
+    let mut pool = 0u32;
+    if chars.iter().any(char::is_ascii_lowercase) {
+        pool += 26;
+    }
+    if chars.iter().any(char::is_ascii_uppercase) {
+        pool += 26;
+    }
+    if chars.iter().any(char::is_ascii_digit) {
+        pool += 10;
+    }
+    if chars.iter().any(|c| !c.is_ascii_alphanumeric()) {
+        pool += 33;
+    }
+    let counted = chars
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| {
+            *i == 0 || {
+                let (p, c) = (chars[i - 1] as i64, **c as i64);
+                (c - p).abs() > 1
+            }
+        })
+        .count();
+    let bits = counted as f64 * f64::from(pool).log2();
+    if bits < 50.0 {
+        PassphraseStrength::Weak
+    } else if bits < 72.0 {
+        PassphraseStrength::Fair
+    } else {
+        PassphraseStrength::Strong
+    }
+}
+
 /// The decrypted kit contents. The root secret is zeroized on drop.
 pub struct RecoveryContents {
     pub practice_id: PracticeId,
@@ -277,6 +355,30 @@ mod tests {
     }
 
     const PASS: &str = "correct horse battery";
+
+    #[test]
+    fn passphrase_strength_rewards_length_and_variety_not_patterns() {
+        use PassphraseStrength::*;
+        for (p, want) in [
+            ("short", TooShort),
+            ("elevenchars", TooShort),
+            ("aaaaaaaaaaaaaaaa", Weak),
+            ("abcdefghijklmnop", Weak),
+            ("98765432109876543210", Weak),
+            ("MyPassword2026!", Weak),
+            ("tq8vkpwmzxre", Fair),
+            ("correct horse battery staple", Strong),
+            ("Gr8-Lamp-Teapot-Fern", Strong),
+        ] {
+            assert_eq!(passphrase_strength(p, &[]), want, "{p}");
+        }
+        // The practice's own name is the first thing anyone would try.
+        let ctx = ["Riverside Surgery", "Practice Manager's PC"];
+        assert_eq!(passphrase_strength("riverside surgery 4", &[]), Strong);
+        assert_eq!(passphrase_strength("riverside surgery 4", &ctx), Weak);
+        assert_eq!(passphrase_strength("our manager walks dogs", &ctx), Weak);
+        assert_eq!(passphrase_strength("Gr8-Lamp-Teapot-Fern", &ctx), Strong);
+    }
 
     #[test]
     fn round_trip() {

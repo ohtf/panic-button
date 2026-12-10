@@ -174,6 +174,11 @@ export const mock = {
                 }
               : { keys: "Ctrl+Shift+F12", active: true, problem: null },
         };
+      case "passphrase_strength": {
+        // A stand-in for the agent's estimate, by length alone.
+        const n = String(args.pass ?? "").length;
+        return n < 12 ? "too_short" : n < 16 ? "weak" : n < 20 ? "fair" : "strong";
+      }
       case "new_recovery_kit":
         await new Promise((r) => setTimeout(r, 1500));
         return { practice: "Riverside Surgery", recovery_kit: args.newPath };

@@ -70,7 +70,7 @@ A token's enroller key can be used to self-issue member certs until the token ex
 
 1. Generate practice id (16 random bytes), root keypair, epoch 0 group key, and device keys.
 2. The root signs an admin cert for this device.
-3. The user sets a recovery passphrase (minimum 12 characters; strength meter; must type it twice).
+3. The user sets a recovery passphrase (minimum 12 characters; strength meter; must type it twice). As built: the meter (`crypto::recovery::passphrase_strength`) estimates bits from length and character kinds, ignoring repeats and runs, and calls a passphrase weak if it contains a common fragment or a word from the practice's or computer's name. It advises; only the 12-character minimum is enforced.
 4. Produce the **recovery kit**: `{practice_id, practice_name, root_secret_key, created_at}` encrypted with XChaCha20-Poly1305 under a key from Argon2id (m = 256 MiB, t = 3, p = 1, random 16-byte salt). It is saved as a `.panic-button-recovery` file plus a printable HTML page with a QR code of the same blob and instructions.
 5. Wipe the root secret key from memory and disk (zeroize). It is **not** kept on any device.
 6. The user must confirm they have saved the kit, and the app checks the passphrase decrypts it before continuing.

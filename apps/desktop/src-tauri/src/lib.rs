@@ -337,6 +337,21 @@ async fn setup_practice(
 
 /// "Create a new recovery kit": the same practice root under a new
 /// passphrase (`setup::new_recovery_kit`).
+/// The strength meter for a new recovery passphrase: `too_short`, `weak`,
+/// `fair` or `strong` (`crypto::recovery::passphrase_strength`). `context`:
+/// names anyone could guess, such as the practice's.
+#[tauri::command]
+fn passphrase_strength(pass: String, context: Vec<String>) -> &'static str {
+    use panic_button::crypto::recovery::{PassphraseStrength as S, passphrase_strength};
+    let context: Vec<&str> = context.iter().map(String::as_str).collect();
+    match passphrase_strength(&pass, &context) {
+        S::TooShort => "too_short",
+        S::Weak => "weak",
+        S::Fair => "fair",
+        S::Strong => "strong",
+    }
+}
+
 #[tauri::command]
 async fn new_recovery_kit(
     st: State<'_, Shared>,
@@ -689,6 +704,7 @@ pub fn run() {
             agent_call,
             setup_practice,
             new_recovery_kit,
+            passphrase_strength,
             join_with_token,
             start_join,
             create_token,
