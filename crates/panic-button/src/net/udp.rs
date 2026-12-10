@@ -35,6 +35,8 @@ struct Shared {
     group: Ipv4Addr,
     port: u16,
     interfaces: Mutex<Vec<InterfaceInfo>>,
+    /// Interfaces where the multicast group is joined, in join order.
+    joined: Mutex<Vec<Ipv4Addr>>,
 }
 
 fn bind(cfg: &NetConfig) -> std::io::Result<std::net::UdpSocket> {
@@ -67,6 +69,7 @@ impl UdpDriver {
             group: cfg.multicast_group,
             port: cfg.port,
             interfaces: Mutex::new(Vec::new()),
+            joined: Mutex::new(Vec::new()),
         });
         let driver = {
             let (tx, rx) = mpsc::unbounded_channel();
@@ -78,37 +81,73 @@ impl UdpDriver {
         Ok(driver)
     }
 
-    /// Joins the group on new interfaces (and leaves old ones).
+    /// Joins the group on the interfaces in `now`, which come most likely
+    /// practice network first, and leaves interfaces that went away. When
+    /// the system's limit on groups per socket is reached, an interface
+    /// gives up its place to one earlier in `now` (a Wi-Fi network that
+    /// comes back after 20 container bridges were joined, say). Broadcast
+    /// and unicast still reach interfaces without the group.
     pub fn set_interfaces(&self, now: &[InterfaceInfo]) {
-        let mut cur = self
-            .shared
-            .interfaces
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        for old in cur.iter() {
-            if !now.contains(old) {
-                let _ = self
-                    .shared
-                    .sock
-                    .leave_multicast_v4(self.shared.group, old.addr);
+        let sh = &self.shared;
+        let mut joined = sh.joined.lock().unwrap_or_else(|e| e.into_inner());
+        let order: Vec<Ipv4Addr> = now.iter().map(|i| i.addr).collect();
+        joined.retain(|a| {
+            let keep = order.contains(a);
+            if !keep {
+                let _ = sh.sock.leave_multicast_v4(sh.group, *a);
+            }
+            keep
+        });
+        let mut over_limit = 0;
+        for (pos, addr) in order.iter().enumerate() {
+            if joined.contains(addr) {
+                continue;
+            }
+            let mut r = sh.sock.join_multicast_v4(sh.group, *addr);
+            if r.as_ref().is_err_and(group_limit) {
+                // Make room by leaving the last joined interface that comes
+                // after this one.
+                let later = joined
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| order.iter().position(|o| o == *a) > Some(pos))
+                    .max_by_key(|(_, a)| order.iter().position(|o| o == *a))
+                    .map(|(i, _)| i);
+                if let Some(i) = later {
+                    let gone = joined.remove(i);
+                    let _ = sh.sock.leave_multicast_v4(sh.group, gone);
+                    r = sh.sock.join_multicast_v4(sh.group, *addr);
+                }
+            }
+            match r {
+                Ok(()) => joined.push(*addr),
+                Err(e) if group_limit(&e) => over_limit += 1,
+                Err(e) => tracing::warn!("cannot join multicast on {addr}: {e}"),
             }
         }
-        for new in now {
-            if !cur.contains(new)
-                && let Err(e) = self
-                    .shared
-                    .sock
-                    .join_multicast_v4(self.shared.group, new.addr)
-            {
-                tracing::warn!("cannot join multicast on {}: {e}", new.addr);
-            }
+        if over_limit > 0 {
+            tracing::info!(
+                "multicast not joined on {over_limit} more interfaces: the system's limit of groups \
+                 per socket is reached (on Linux, net.ipv4.igmp_max_memberships); broadcast still reaches them"
+            );
         }
-        *cur = now.to_vec();
+        *sh.interfaces.lock().unwrap_or_else(|e| e.into_inner()) = now.to_vec();
     }
 
     pub fn send(&self, dest: UdpDest, bytes: Vec<u8>) {
         let _ = self.tx.send((dest, bytes));
     }
+}
+
+/// The error for joining more multicast groups than one socket may.
+fn group_limit(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    let code = libc::ENOBUFS;
+    #[cfg(windows)]
+    let code = 10055; // WSAENOBUFS
+    #[cfg(not(any(unix, windows)))]
+    let code = -1;
+    e.raw_os_error() == Some(code)
 }
 
 /// macOS refuses local network sends with "no route to host" when the

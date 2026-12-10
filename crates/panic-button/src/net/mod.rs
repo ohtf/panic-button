@@ -128,15 +128,15 @@ impl Net {
     }
 }
 
-#[cfg(test)]
+// Linux only: Windows lets a socket with SO_REUSEADDR take a busy port, so
+// there is nothing to wait for.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
     /// PR-36 (`spec/03-protocol.md`, Transports): a UDP port held by
     /// another program at start is tried again every second, so Panic
-    /// Button gets it once it is free. Linux only: Windows lets a socket
-    /// with SO_REUSEADDR take a busy port, so there is nothing to wait for.
-    #[cfg(target_os = "linux")]
+    /// Button gets it once it is free.
     #[tokio::test]
     async fn a_busy_udp_port_is_tried_again() {
         let blocker = std::net::UdpSocket::bind("0.0.0.0:0").expect("bind");
