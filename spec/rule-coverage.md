@@ -159,7 +159,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | SE-14 | 4. Not expired, with 24 h tolerance | `tests/certs.rs` `rule4_expiry_with_tolerance` | Covered |
 | SE-15 | 5. Not revoked, nor any issuer by cascade | `tests/certs.rs` `rule5_revoked_leaf_is_invalid`, `cascade_revocation_removes_descendants` | Covered |
 | SE-16 | Non-cascading revocation keeps issued certs; issuers judged at the child's `issued_at`; a revocation covers every cert of the device | `tests/certs.rs` `non_cascade_revocation_keeps_issued_certs`, `members_enrolled_by_an_expired_token_stay_valid`, `revoked_device_cannot_return_with_new_cert`, `validity_is_order_independent`, `serial_conflict_is_rejected` | Covered |
-| SE-17 | The admin UI explains "Remove" and "compromised" | none | Not built: the app offers Remove only; cascade is `panic-button ctl revoke --compromised` |
+| SE-17 | The admin UI explains "Remove" and "compromised" | `tests/certs.rs` `cascade_revocation_removes_descendants`, `non_cascade_revocation_keeps_issued_certs` (the two kinds) | Built 2026-12-10: Remove, or for an admin computer "Compromised: remove it and every computer it added"; for codes, Revoke or "Leaked: also remove the computers it added" (also `panic-button token revoke --leaked`). The buttons are not in the GUI run-through |
 
 ### Tokens and enrolment
 
@@ -198,6 +198,6 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 ## What is left
 
-Not built: SE-10 alarm priority, SE-17 the cascade choice in the app, SE-22 the strength meter, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
+Not built: SE-10 alarm priority, SE-22 the strength meter, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
 
 Not tested, or only indirectly: PR-06 (beyond the tag), PR-09, PR-38 (connection limit), PR-39, PR-44, PR-46, PR-52 (the request for the alarm), PR-74 to PR-76, SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step), SE-34 (grace end). Tests for nine more rules were added on 2026-12-10.

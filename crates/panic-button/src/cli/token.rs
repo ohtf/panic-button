@@ -35,8 +35,13 @@ pub enum TokenCommand {
     /// List tokens and the devices each enrolled (asks the running agent).
     List,
     /// Revoke a token (admin; asks the running agent). Devices it already
-    /// enrolled stay members: review them with `panic-button token list`.
-    Revoke { token_id: String },
+    /// enrolled stay members (review them with `panic-button token list`),
+    /// unless `--leaked`, which removes them too.
+    Revoke {
+        token_id: String,
+        #[arg(long)]
+        leaked: bool,
+    },
 }
 
 pub fn run(cli: &Cli, c: &TokenCommand) -> anyhow::Result<()> {
@@ -44,11 +49,12 @@ pub fn run(cli: &Cli, c: &TokenCommand) -> anyhow::Result<()> {
         TokenCommand::List => {
             return crate::cli::ctl::run(cli, &crate::cli::ctl::CtlCommand::Tokens);
         }
-        TokenCommand::Revoke { token_id } => {
+        TokenCommand::Revoke { token_id, leaked } => {
             return crate::cli::ctl::run(
                 cli,
                 &crate::cli::ctl::CtlCommand::TokenRevoke {
                     token_id: token_id.clone(),
+                    leaked: *leaked,
                 },
             );
         }

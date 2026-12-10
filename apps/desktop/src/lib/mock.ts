@@ -241,7 +241,8 @@ export const mock = {
             pending_label: null,
             pending_room: null,
             user: p.user,
-            role: "member",
+            // A second admin, so the admin-only choices can be seen.
+            role: i === 0 ? "admin" : "member",
             enrolled_at: now - 8e8,
             token_id: i < 2 ? "7".repeat(32) : null,
             path: p.path,

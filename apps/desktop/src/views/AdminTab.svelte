@@ -151,9 +151,13 @@ enrolment codes, and test alarms with their reports.
     return `${Math.round(d.last_heard_ms / 60_000)} min ago`;
   }
 
-  async function remove(d: Device) {
+  async function remove(d: Device, compromised = false) {
     try {
-      await api.revoke(d.device, "Removed by a Practice Admin");
+      await api.revoke(
+        d.device,
+        compromised ? "Compromised: removed with every computer it added" : "Removed by a Practice Admin",
+        compromised,
+      );
       removing = null;
       refresh();
     } catch (e) {
@@ -199,9 +203,9 @@ enrolment codes, and test alarms with their reports.
     }
   }
 
-  async function revokeToken(t: Token) {
+  async function revokeToken(t: Token, leaked = false) {
     try {
-      await api.revokeToken(t.token_id);
+      await api.revokeToken(t.token_id, leaked);
       revokingToken = null;
       refresh();
     } catch (e) {
@@ -347,6 +351,13 @@ enrolment codes, and test alarms with their reports.
             {:else if removing === d.device}
               <span>Remove from the practice?</span>
               <button class="btn danger" onclick={() => remove(d)}>Remove</button>
+              {#if d.role === "admin"}
+                <button
+                  class="btn danger"
+                  title="For a stolen computer or a misused account: the computers it added are removed too, and need adding again"
+                  onclick={() => remove(d, true)}>Compromised: remove it and every computer it added</button
+                >
+              {/if}
               <button class="btn" onclick={() => (removing = null)}>Keep</button>
             {:else if promoting === d.device}
               <span>Let this computer manage the practice?</span>
@@ -421,8 +432,17 @@ enrolment codes, and test alarms with their reports.
               {#if t.revoked || t.expired}
                 <span></span>
               {:else if revokingToken === t.token_id}
-                <span>Stop this code working?</span>
+                <span>Stop this code working? Computers it already added stay.</span>
                 <button class="btn danger" onclick={() => revokeToken(t)}>Revoke</button>
+                {#if t.enrolled.length}
+                  <button
+                    class="btn danger"
+                    title="If someone who should not have it may have used the code: the computers it added are removed too, and need adding again"
+                    onclick={() => revokeToken(t, true)}
+                    >Leaked: also remove the {t.enrolled.length === 1 ? "computer" : `${t.enrolled.length} computers`} it
+                    added</button
+                  >
+                {/if}
                 <button class="btn" onclick={() => (revokingToken = null)}>Keep</button>
               {:else}
                 <button class="btn" onclick={() => (revokingToken = t.token_id)}>Revoke...</button>

@@ -500,11 +500,19 @@ impl Runtime {
                     })
                     .ok_or_else(|| RpcError::refused("no token with that id"))?;
                 // Revoking the enroller stops new enrolments; devices it
-                // already enrolled stay members (ADR 0012).
+                // already enrolled stay members (ADR 0012), unless the admin
+                // says the token leaked (`spec/04-security.md`, Known
+                // limitation).
+                let cascade = p.get("cascade").and_then(Value::as_bool).unwrap_or(false);
                 self.user(UserAction::Revoke {
                     device: enroller,
-                    cascade: false,
-                    reason: "Enrolment token revoked".into(),
+                    cascade,
+                    reason: if cascade {
+                        "Enrolment token leaked"
+                    } else {
+                        "Enrolment token revoked"
+                    }
+                    .into(),
                 })
             }
             "admin.revoke" => self.user(UserAction::Revoke {

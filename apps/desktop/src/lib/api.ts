@@ -49,7 +49,8 @@ export const api = {
   practiceSettings: () => call<PracticeSettings>("practice.settings"),
   setPracticeSettings: (changes: Record<string, unknown>) => call("practice.set_settings", changes),
   tokens: () => call<Token[]>("tokens"),
-  revokeToken: (token_id: string) => call("token.revoke", { token_id }),
+  /** `cascade`: also remove every computer the code added (a leaked code). */
+  revokeToken: (token_id: string, cascade = false) => call("token.revoke", { token_id, cascade }),
   recoverAdmin: (kit_path: string, passphrase: string) => call("admin.recover", { kit_path, passphrase }),
   auditExport: () => call<{ csv: string; entries: number }>("audit.export"),
   drillReports: () => call<DrillSummary[]>("drill.reports"),
@@ -61,7 +62,8 @@ export const api = {
   resolve: (alarm_id: string) => call("resolve", { alarm_id }),
   cancel: (alarm_id: string) => call("cancel", { alarm_id }),
   runDrill: () => call("drill.run"),
-  revoke: (device: string, reason: string) => call("admin.revoke", { device, reason }),
+  /** `cascade`: also remove every computer it added (`spec/04-security.md`). */
+  revoke: (device: string, reason: string, cascade = false) => call("admin.revoke", { device, reason, cascade }),
   promote: (device: string) => call("admin.promote", { device }),
   assignSettings: (device: string, label: string | null, room: string | null) =>
     call("admin.device_settings", { device, label, room }),

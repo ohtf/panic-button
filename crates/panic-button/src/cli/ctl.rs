@@ -84,8 +84,13 @@ pub enum CtlCommand {
     Devices,
     /// Enrolment tokens and the devices each enrolled.
     Tokens,
-    /// Revoke an enrolment token (admin). Devices it already enrolled stay.
-    TokenRevoke { token_id: String },
+    /// Revoke an enrolment token (admin). Devices it already enrolled stay,
+    /// unless `--leaked`, which removes them too.
+    TokenRevoke {
+        token_id: String,
+        #[arg(long)]
+        leaked: bool,
+    },
     /// This device's audit log as CSV.
     AuditExport,
     /// Drill reports kept on this device.
@@ -222,7 +227,10 @@ pub fn run(cli: &Cli, c: &CtlCommand) -> anyhow::Result<()> {
         CtlCommand::Diagnostics => ("diagnostics", Value::Null),
         CtlCommand::Devices => ("devices", Value::Null),
         CtlCommand::Tokens => ("tokens", Value::Null),
-        CtlCommand::TokenRevoke { token_id } => ("token.revoke", json!({"token_id": token_id})),
+        CtlCommand::TokenRevoke { token_id, leaked } => (
+            "token.revoke",
+            json!({"token_id": token_id, "cascade": leaked}),
+        ),
         CtlCommand::DrillReports => ("drill.reports", Value::Null),
         CtlCommand::AuditExport => ("audit.export", Value::Null),
         CtlCommand::DrillReport { alarm_id, .. } => ("drill.report", json!({"alarm_id": alarm_id})),

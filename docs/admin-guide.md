@@ -28,7 +28,7 @@ Copy the kit to a USB stick and keep it somewhere locked, such as the practice s
 3. On the new computer, install Panic Button, choose Join an existing practice and paste the code.
 4. Choose the room the computer is in.
 
-One code works for as many computers as you like until it expires. Anyone who has the code can add a computer to your practice, so send it in a way only staff can see, and choose a short expiry. The Enrolment codes list shows which computers joined with each code. If a code may have got out, click Revoke next to it. Computers that already joined stay; remove any you do not recognise.
+One code works for as many computers as you like until it expires. Anyone who has the code can add a computer to your practice, so send it in a way only staff can see, and choose a short expiry. The Enrolment codes list shows which computers joined with each code. If a code may have got out, click Revoke next to it, then Revoke to stop it adding more computers; those that already joined stay, so remove any you do not recognise. If someone who should not have it may have used it, choose Leaked instead: it also removes every computer the code added, and you add the genuine ones again with a new code.
 
 ### Adding one computer without a code
 
@@ -47,6 +47,8 @@ Staff can also change the room on their own computer, on the Settings tab. If yo
 ## Removing a computer
 
 On the Admin tab, click Remove next to the computer, then Remove again to confirm. It stops sending and receiving alarms straight away. Do this when a computer is lost, stolen, sold or scrapped. To bring a removed computer back, your IT provider has to reset Panic Button on it, and then you add it again with a new code.
+
+If a Practice Admin's computer was stolen, or someone misused it, choose Compromised instead of Remove. That also removes every computer it added to the practice, because whoever has it could have added computers of their own. Add the genuine ones again with a new code.
 
 ## Making another admin
 
