@@ -105,7 +105,7 @@ The guides for people who use Panic Button, in plain English for practice staff.
 
 - [ ] **R61 - Adversarial and long runs back in CI** for release candidates: 1,000-case properties, S13 at full scale, long fuzzing including hostile LAN traffic, Windows and macOS tests. Moved to local runs (`s/check-deep`) on 2026-11-15 to save Actions minutes until the home test (M7a) has passed.
 - [ ] **R44 - Hardware lab protocol** L1 to L14 executed and recorded.
-- [ ] **R45 - Hazard log** updated with evidence and residual risks.
+- [~] **R45 - Hazard log** updated with evidence and residual risks. Evidence recorded 2026-12-11 in `safety/hazard-log.md`: for each hazard, the built controls and the tests that show them, and the controls not built or not yet shown. Four new causes proposed for rating. The first-run screen gained the "does not call 999" line the log listed as a control for H15. Still to do: the CSO's review of ratings and residual risks (R47), and lab and platform results (R44, R33).
 - [ ] **R46 - Documentation set** from `08-deployment.md`.
 - [ ] **R47 - CSO review and sign-off.**
 - [ ] **R48 - M8 exit**: v1.0.0-rc.1 tagged and pilot started.

@@ -195,6 +195,10 @@ try a practice hold that alerts nobody.
   {#if step === "welcome"}
     <h1>Welcome to Panic Button</h1>
     <p class="lead">Panic Button lets you call colleagues for help from this computer.</p>
+    <p>
+      It calls colleagues in the building. It does not call 999 or anyone outside the practice, so follow your
+      practice's emergency procedures as well.
+    </p>
     {#if nearbyTotal > 0}
       <div class="found" role="status">
         <p>

@@ -31,8 +31,123 @@ Risk rating: 1 Very low, 2 Low, 3 Medium, 4 High, 5 Very high, using the DCB0129
 | H17 | Drill fatigue or alarm mistaken for drill | Too many or audible drills; drill flag misread | Real alarm ignored | 2 / 4 / Medium | Silent drills by default; drills visually distinct; real alarms never use drill styling (P12) | 1 / 4 / Low |
 | H18 | Agent prevents clinical work | Alert window steals focus or keystrokes into the clinical system | Data entry error in patient record | 2 / 3 / Medium | No default button; non-activating window (FR-RCV-002, FR-RCV-008); future HID uses vendor-defined interface, not keystrokes | 1 / 3 / Low |
 
+## Evidence for the controls
+
+Recorded 2026-12-11 against the code on `main` (R45). For each hazard: the controls that are built and what shows they work, then the controls that are not built or not yet shown. Ratings above are unchanged: re-rating is for the CSO.
+
+Where the evidence is:
+
+- Simulator properties P1 to P12 and scenarios S1 to S17 (`spec/07-testing.md`) run in `crates/panic-button-sim/tests/`. CI runs the properties at 8 cases on every push; `s/check-deep --long` runs 1,000 cases, last passed 2026-11-22.
+- `spec/rule-coverage.md` maps every rule in `spec/03-protocol.md` and `spec/04-security.md` to its tests.
+- The GUI run-through (`s/gui-test`, 52 checks) drives three copies of the real app through their windows. The X11 test (`s/x11-test`) checks the button, the shortcut and status on a real X server. Both run on Linux only.
+- The Windows smoke test (`tests/windows/msi-smoke.ps1`, 28 checks) installs the MSI on a Windows runner on every installer or desktop change.
+- The hardware lab protocol L1 to L14 (`spec/07-testing.md`) has **not been run** (R44). Nor has a run-through on macOS, or on Windows beyond the smoke test (R33).
+
+### H01 Alarm not delivered to anyone
+
+- Multi-path delivery and re-flooding: P1 (delivery within 2, 5 or 8 s whenever a path exists) over random networks; S1 to S6 (multicast blocked, unicast only, VLANs bridged, relay, Wi-Fi isolation); `tests/netns/run.sh` with real binaries and real sockets.
+- Honest status: P8 (green only if an alarm would be delivered; red within 46 s of losing every path); S7; `core/status.rs` tests of every red and amber reason.
+- Agent running: watchdog task (Windows smoke test: registered, ignores a start while running) and systemd timer (Linux; install and removal checked in Ubuntu and Fedora containers). Quit asks first, says this computer will not get alarms, and lasts only until the next sign-in; IT can remove it (`ui.allow_quit = false`); colleagues see the computer as not connected. Test: `the_watchdog_respects_a_quit_until_a_normal_start`.
+- Multicast on the practice network: interfaces are joined practice network first, because a socket may join only 20 groups on Linux (fixed 2026-12-10; before, a computer with many container bridges could miss multicast on its Wi-Fi).
+- Drills and their reports: `a_test_alarm_resolves_itself_after_a_minute`; `coordinator_runs_and_admins_record_skips`; GUI run-through (report "2 of 2 computers").
+- Not yet shown: L1 to L8 in the lab; the macOS LaunchAgent watchdog (not built, R41); the status of a computer whose sockets close while another user's session is active (not built; only one Windows account can run Panic Button today).
+
+### H02 Alarm delivered but not noticed
+
+- Built: audio status in heartbeat and receipt; amber for muted or missing output (`amber_reasons`, `mute_override_clears_amber`, S17; X11 test "muted sound is reported"); override mute on Windows (`platform::windows_audio`; not available on Linux or macOS, where the status says so); alert window on top, on every workspace, with taskbar flash (`windows.rs`); looping, escalating sound (`alarm_loops_and_ramps_up`); coming list on the sender's panel (GUI run-through).
+- Not yet shown: override mute on real Windows hardware, macOS audio, a listening check of the sounds (R31), L6. On Wayland the button may sit behind other windows; the Status tab says so.
+
+### H03 Sender falsely reassured
+
+- Built: delivery count from distinct receipts only (P10, `p10_delivered_counts_distinct_receipt_senders_not_origin`); "Not yet delivered" at 5 s and "Could not reach other devices" at 15 s (S7 checks both phases); the panel in the GUI run-through shows "Delivered to 2 devices" only after both receipts.
+- Not yet shown: L4 in the lab.
+
+### H04 Accidental alarm
+
+- Built: hold time (`fr_act_002_triggers_at_hold_ms`, `late_release_after_hold_ms_still_triggers`); near-miss logging (`fr_act_009_near_miss_boundaries`); a short shortcut press raises nothing (X11 test, with key repeat on); cancel as sent in error, origin only (P11, `p11_only_origin_cancels`).
+- Not yet shown: L10 (accidental press test with 10 people).
+
+### H05 Malicious false alarm by an outsider
+
+- Built: P2 and P11 under attack (garbage, bit flips, replays, cross-practice traffic, forgeries by a non-member holding the group key); S10, S11; fuzzing of every decoder (six targets, 10 minutes each, clean 2026-11-22 and 24); 200 datagrams a second per source before decryption (`at_most_200_datagrams_a_second_from_one_source`, built 2026-11-21).
+- Not yet shown: an external security review.
+
+### H06 Malicious false alarm by an insider
+
+- Built: every message signed by its device; audit log on every device with CSV export; a member's practice settings and revocations are ignored (`a_members_practice_settings_and_revocations_are_ignored`); removal from the Admin tab (GUI run-through).
+- Not yet shown: that every kind of event is audited (SE-05 in `rule-coverage.md`).
+
+### H07 Aggressor alerted by activation
+
+- Built: no alarm sound on the sending computer, only the optional soft cue while holding (`cue_is_quiet_and_ends_with_the_hold`; ADR 0008); neutral sender panel.
+- Not yet shown: L11 (deliberate press under distraction).
+
+### H08 Stale alarm triggers a response
+
+- Built: P5; S8 (asleep through an alarm: history only), S9 (woken during an open alarm); expiry and clock skew (`fr_alm_008_expiry_and_skew`, P9 with clocks up to 10 minutes out).
+- Not yet shown: L7.
+
+### H09 Wrong location shown
+
+- Built: room asked at first run (GUI run-through); room in Settings; rooms in the admin's device list, with changes shown as "Changing to" until the computer confirms; the person's name in the alert (or, with `user_display_source = room_only`, the computer's name).
+- Not built: the room in the tray menu (`spec/05-desktop-agent.md`); confirming the room at sign-in (post-v1).
+
+### H10 Remote session users unprotected
+
+- Built: remote sessions detected and shown red on Windows (`SM_REMOTESESSION`) and Linux (logind, xrdp; X11 test "remote session is reported"); fast user switching pauses Panic Button with a red status (`inactive_session_takes_no_part_until_active_again`); IT guide says thin clients are not supported.
+- Not yet shown: any of this on real Windows or macOS (R33). macOS has no remote-session detection (Screen Sharing shares the screen's own session).
+
+### H11 Confusion with a fire alarm
+
+- Built: three distinct rhythmic patterns (`patterns_differ`), chosen per practice.
+- Not yet shown: L14 (side by side with the building's fire alarm test).
+
+### H12 Loss of admin control
+
+- Built: warning when there is one admin (GUI run-through); promote a second admin (`promote_member_to_admin`, GUI run-through); recovery kit (`round_trip`, `wrong_passphrase_fails`, `a_recovered_admin_cert_makes_a_member_an_admin`); the root key kept on no computer (`the_root_key_is_not_kept_after_setup`); passphrase strength meter (built 2026-12-10).
+- Not built: recovery on a computer outside the practice (Q9); the printable kit page (SE-23).
+
+### H13 Lost or stolen device keeps access
+
+- Built: revocation and key rotation (P6, S14, S16); the relay drops revoked devices (`admin_revocation_closes_and_refuses_the_device`); keys encrypted with DPAPI on Windows (store tests on the Windows runner); "Compromised" removal of an admin computer and "Leaked" revocation of an enrolment code, which also remove what they added (built 2026-12-10).
+- Not built: keychain and Secret Service storage on macOS and Linux (the database file is owner-only).
+
+### H14 Update breaks interoperability
+
+- Built: unknown message types dropped, unknown keys ignored, other envelope versions dropped and counted (`rule-coverage.md` PR-20, PR-66, PR-67); golden vectors for every message type.
+- Not built: the mixed-version warning in the admin view (versions are in the device data but not shown); a test that version N-1 and N deliver to each other.
+
+### H15 Reliance on Panic Button instead of emergency services
+
+- Built: the staff guide, the docs home page and first run say it does not call 999 or anyone outside the practice (first run since 2026-12-11).
+- Not yet shown: the pilot review of the wording.
+
+### H16 Lone person with no responder
+
+- A `home` configuration profile exists for home testing (it shows Quit in the tray), but there is no home product in v1. A computer with no other devices is amber, "No other devices found".
+- Not built: the "This only alerts people on your devices" text; requiring a second device.
+
+### H17 Drill fatigue, or an alarm mistaken for a drill
+
+- Built: P12 (drills never alert); silent drills by default; drill notice styled apart from alerts (GUI run-through: "Test alarm received").
+- Not yet shown: L12.
+
+### H18 Agent prevents clinical work
+
+- Built: alert, panel and button windows open without taking focus (`focused(false)` in `windows.rs`); no default button in the alert.
+- Not yet shown: a check against a real clinical system on Windows (R33).
+
+## Proposed for the CSO
+
+Found since the initial draft; not yet rated:
+
+- **H01, cause: a person quits Panic Button.** Quit moved into Settings, where any user can reach it, on 2026-11-21 (staff and developers needed a way to stop it). Controls as listed under H01. Consider whether the practice profile should hide it by default.
+- **H01, cause: too many network interfaces for multicast.** Fixed 2026-12-10; listed in case other operating systems have lower limits.
+- **H01, cause: keys unreadable after downgrading on Windows.** Since DPAPI (2026-11-21), v0.2.1 and older cannot read the keys and shows red. Downgrading needs the computer enrolled again (ADR 0017).
+- **H13: a leaked enrolment code.** Anyone with it can add a computer until it expires. Controls: codes expire (7 days by default in the app, 30 on the command line; Q10), the code list shows who joined with each, and "Leaked" removes them.
+
 ## Open actions
 
-- CSO to confirm the matrix and the ratings.
-- Add evidence links (test reports, lab results) to each control before release.
+- CSO to confirm the matrix and the ratings, and rate the proposed causes above.
+- Run the hardware lab protocol (R44) and the run-throughs on Windows and macOS (R33), and add their results here.
 - Review H15 wording with practice managers during the pilot.
