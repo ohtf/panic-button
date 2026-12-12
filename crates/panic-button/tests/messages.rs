@@ -491,6 +491,10 @@ fn presence_summary_holds_at_most_20_peers() {
 /// Every fixed-length byte string length in the protocol: addresses (4),
 /// practice tags (8), ids, serials, digests and salts (16), nonces (24),
 /// keys and device ids (32), signatures (64).
+///
+/// [`check_fixed_lengths`] treats any byte string of one of these lengths
+/// as a fixed-length field, so the samples' variable-length fields
+/// (ciphertexts, payloads, embedded certs) must have other lengths.
 const FIXED_LENGTHS: [usize; 6] = [4, 8, 16, 24, 32, 64];
 
 /// The byte strings in `bytes`, in encoding order, as (start of the
@@ -587,6 +591,9 @@ fn check_fixed_lengths<T>(
 /// frames, enrolment tokens and recovery kits.
 #[test]
 fn every_fixed_length_field_rejects_a_wrong_length() {
+    use panic_button::crypto::recovery::{KdfParams, RecoveryKit};
+    use panic_button::proto::relay::{AuthResult, Challenge, Presence};
+
     let mut checked = 0;
     for (name, b) in samples() {
         checked += check_fixed_lengths(name, &b.to_cbor(), Body::from_cbor);
@@ -634,7 +641,6 @@ fn every_fixed_length_field_rejects_a_wrong_length() {
     };
     checked += check_fixed_lengths("cert", &cert.to_cbor(), Cert::from_cbor);
 
-    use panic_button::proto::relay::{AuthResult, Challenge, Presence};
     let challenge = Challenge {
         nonce: [8; 32],
         server_time: 1,
@@ -679,7 +685,6 @@ fn every_fixed_length_field_rejects_a_wrong_length() {
     };
     checked += check_fixed_lengths("token", &token.to_cbor(), Token::from_cbor);
 
-    use panic_button::crypto::recovery::{KdfParams, RecoveryKit};
     let kit = RecoveryKit {
         salt: [6; 16],
         nonce: [7; 24],
