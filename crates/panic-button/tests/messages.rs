@@ -487,3 +487,208 @@ fn presence_summary_holds_at_most_20_peers() {
     }
     assert!(PresenceSummary::from_cbor(&w.into_bytes()).is_err());
 }
+
+/// Every fixed-length byte string length in the protocol: addresses (4),
+/// practice tags (8), ids, serials, digests and salts (16), nonces (24),
+/// keys and device ids (32), signatures (64).
+const FIXED_LENGTHS: [usize; 6] = [4, 8, 16, 24, 32, 64];
+
+/// The byte strings in `bytes`, in encoding order, as (start of the
+/// item's header, end of its content, content length).
+fn byte_strings(bytes: &[u8]) -> Vec<(usize, usize, usize)> {
+    use minicbor::data::Type;
+    fn walk(d: &mut minicbor::Decoder<'_>, out: &mut Vec<(usize, usize, usize)>) {
+        let start = d.position();
+        match d.datatype().expect("sample datatype") {
+            Type::Map => {
+                let n = d.map().expect("map").expect("definite map");
+                for _ in 0..n * 2 {
+                    walk(d, out);
+                }
+            }
+            Type::Array => {
+                let n = d.array().expect("array").expect("definite array");
+                for _ in 0..n {
+                    walk(d, out);
+                }
+            }
+            Type::Bytes => {
+                let len = d.bytes().expect("bytes").len();
+                out.push((start, d.position(), len));
+            }
+            _ => d.skip().expect("skip"),
+        }
+    }
+    let mut d = minicbor::Decoder::new(bytes);
+    let mut out = Vec::new();
+    walk(&mut d, &mut out);
+    assert_eq!(d.position(), bytes.len(), "one top-level item");
+    out
+}
+
+/// `bytes` with the byte string at `start..end` replaced by one a byte
+/// shorter (`grow` false) or longer (`grow` true).
+fn resize_bytes(bytes: &[u8], (start, end, len): (usize, usize, usize), grow: bool) -> Vec<u8> {
+    let content = &bytes[end - len..end];
+    let mut v = content.to_vec();
+    if grow {
+        v.push(0);
+    } else {
+        v.pop();
+    }
+    let mut item = minicbor::Encoder::new(Vec::new());
+    item.bytes(&v).expect("encode");
+    [&bytes[..start], &item.into_writer(), &bytes[end..]].concat()
+}
+
+/// For each byte string in `bytes`: one byte shorter or longer is a decode
+/// error if it has a fixed length, and still decodes otherwise (so the
+/// sample's variable-length fields are not mistaken for fixed ones).
+/// Returns how many fixed-length checks ran.
+fn check_fixed_lengths<T>(
+    name: &str,
+    bytes: &[u8],
+    decode: impl Fn(&[u8]) -> Result<T, DecodeError>,
+) -> usize {
+    assert!(decode(bytes).is_ok(), "{name}: sample decodes");
+    let mut fixed = 0;
+    for (index, at) in byte_strings(bytes).into_iter().enumerate() {
+        let len = at.2;
+        for grow in [false, true] {
+            if len == 0 && !grow {
+                continue;
+            }
+            let result = decode(&resize_bytes(bytes, at, grow));
+            let how = if grow { "grown" } else { "shrunk" };
+            if FIXED_LENGTHS.contains(&len) {
+                fixed += 1;
+                assert!(
+                    matches!(
+                        result,
+                        Err(DecodeError::WrongLength | DecodeError::TooLarge)
+                    ),
+                    "{name}: byte string {index} ({len} bytes) {how} by one: {:?}",
+                    result.err()
+                );
+            } else {
+                assert!(
+                    result.is_ok(),
+                    "{name}: variable byte string {index} ({len} bytes) {how}: {:?}",
+                    result.err()
+                );
+            }
+        }
+    }
+    fixed
+}
+
+/// PR-06: a fixed-length byte string of the wrong length is a decode error,
+/// in every field of every message type, the envelopes, certs, relay
+/// frames, enrolment tokens and recovery kits.
+#[test]
+fn every_fixed_length_field_rejects_a_wrong_length() {
+    let mut checked = 0;
+    for (name, b) in samples() {
+        checked += check_fixed_lengths(name, &b.to_cbor(), Body::from_cbor);
+    }
+
+    let sealed = Envelope::Sealed(SealedEnvelope {
+        tag: PracticeTag([1; 8]),
+        epoch: 3,
+        nonce: [2; 24],
+        ciphertext: vec![9; 3],
+    });
+    let open = Envelope::Open(OpenEnvelope {
+        practice_id: PracticeId([7; 16]),
+        payload: vec![1, 2],
+    });
+    checked += check_fixed_lengths("sealed envelope", &sealed.to_cbor(), Envelope::from_cbor);
+    checked += check_fixed_lengths("open envelope", &open.to_cbor(), Envelope::from_cbor);
+    let signed = SignedMessage {
+        body: vec![0xa0],
+        sig: [3; 64],
+    };
+    checked += check_fixed_lengths(
+        "signed message",
+        &signed.to_cbor(),
+        SignedMessage::from_cbor,
+    );
+
+    let cert_body = CertBody {
+        version: 1,
+        practice_id: PracticeId([1; 16]),
+        serial: CertSerial([2; 16]),
+        subject: DeviceId([3; 32]),
+        subject_kx: [4; 32],
+        role: Role::Admin,
+        label: "PM-LAPTOP".into(),
+        issued_at: 1,
+        expires_at: 0,
+        issuer: [5; 32],
+        token_id: Some(TokenId([6; 16])),
+    };
+    checked += check_fixed_lengths("cert body", &cert_body.to_cbor(), CertBody::from_cbor);
+    let cert = Cert {
+        body: vec![0xa0],
+        sig: [7; 64],
+    };
+    checked += check_fixed_lengths("cert", &cert.to_cbor(), Cert::from_cbor);
+
+    use panic_button::proto::relay::{AuthResult, Challenge, Presence};
+    let challenge = Challenge {
+        nonce: [8; 32],
+        server_time: 1,
+        relay_version: "1".into(),
+    };
+    checked += check_fixed_lengths(
+        "relay challenge",
+        &challenge.to_cbor(),
+        Challenge::from_cbor,
+    );
+    let auth = AuthResult {
+        ok: true,
+        session_id: [9; 16],
+        cursor: 2,
+        presence: vec![DeviceId([0x22; 32])],
+    };
+    checked += check_fixed_lengths("relay auth result", &auth.to_cbor(), AuthResult::from_cbor);
+    let presence = Presence {
+        connected: vec![DeviceId([0x22; 32])],
+    };
+    checked += check_fixed_lengths("relay presence", &presence.to_cbor(), Presence::from_cbor);
+
+    let token = Token {
+        version: 1,
+        practice_id: PracticeId([1; 16]),
+        practice_name: "Riverside Surgery".into(),
+        root_pub: [2; 32],
+        enroller_cert: vec![0xa0],
+        enroller_secret: [3; 32],
+        epoch: 0,
+        group_key: [4; 32],
+        relay_urls: vec![],
+        seed_peers: vec![],
+        network: NetworkOverrides {
+            port: Some(47474),
+            multicast_group: Some([239, 255, 0, 1]),
+            multicast_ttl: Some(1),
+        },
+        token_id: TokenId([5; 16]),
+        expires_at: 0,
+        issuer_chain: vec![vec![0xa0]],
+    };
+    checked += check_fixed_lengths("token", &token.to_cbor(), Token::from_cbor);
+
+    use panic_button::crypto::recovery::{KdfParams, RecoveryKit};
+    let kit = RecoveryKit {
+        salt: [6; 16],
+        nonce: [7; 24],
+        ciphertext: vec![0; 48],
+        params: KdfParams::V1,
+    };
+    checked += check_fixed_lengths("recovery kit", &kit.to_cbor(), RecoveryKit::from_cbor);
+
+    // Each fixed field is checked shrunk and grown. A sanity floor so a
+    // broken mutator cannot pass by checking nothing.
+    assert!(checked >= 160, "only {checked} fixed-length checks ran");
+}

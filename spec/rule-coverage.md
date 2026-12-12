@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). Checked against the code on 2026-11-21, and updated 2026-12-10.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). Checked against the code on 2026-11-21, and updated 2026-12-10 and 2026-12-12.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -33,7 +33,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | PR-03 | Duplicate keys are rejected | `proto/cbor.rs` `rejects_duplicate_keys` | Covered |
 | PR-04 | Indefinite-length items are rejected | `proto/cbor.rs` `rejects_indefinite_items` | Covered |
 | PR-05 | Items over the size limits are rejected | `proto/cbor.rs` `rejects_huge_claimed_lengths`; `tests/messages.rs` `oversized_strings_rejected_on_receive` | Covered |
-| PR-06 | A fixed-length byte string of the wrong length is a decode error | `proto/envelope.rs` `rejects_wrong_tag_length`; every decoder under `fuzz:` | Covered for the envelope tag; other fields only by fuzzing |
+| PR-06 | A fixed-length byte string of the wrong length is a decode error | `proto/envelope.rs` `rejects_wrong_tag_length`; `tests/messages.rs` `every_fixed_length_field_rejects_a_wrong_length`; every decoder under `fuzz:` | Covered (2026-12-12): every fixed-length field of every message type, both envelopes, signed messages, certs, relay frames, tokens and recovery kits, one byte shorter and one longer. The recovery kit's encrypted contents are not reached |
 | PR-07 | DeviceId short form: first 8 characters of lowercase base32 | `proto/ids.rs` `short_form_is_8_lowercase_base32_chars` | Covered |
 | PR-08 | Signatures are over `context`, a 0x00 byte, then the data | `proto/envelope.rs` `signing_input_has_separator`; `crypto/keys.rs` `sign_and_verify_with_context` | Covered |
 | PR-09 | UDP payload at most 1200 bytes; larger messages only by TCP or relay | `tests/messages.rs` `heartbeat_fits_in_one_datagram_with_long_strings`; `core/time.rs` `constants_match_the_spec_tables` | Indirect: nothing checks that a large message is kept off UDP |
@@ -200,4 +200,4 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
 
-Not tested, or only indirectly: PR-06 (beyond the tag), PR-09, PR-38 (connection limit), PR-39, PR-44, PR-46, PR-52 (the request for the alarm), PR-74 to PR-76, SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step), SE-34 (grace end). Tests for nine more rules were added on 2026-12-10.
+Not tested, or only indirectly: PR-09, PR-38 (connection limit), PR-39, PR-44, PR-46, PR-52 (the request for the alarm), PR-74 to PR-76, SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step), SE-34 (grace end). Tests for nine more rules were added on 2026-12-10, and for PR-06 on 2026-12-12.
