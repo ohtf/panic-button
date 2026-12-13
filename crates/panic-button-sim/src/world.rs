@@ -297,6 +297,10 @@ pub struct World {
     /// Record every send by these nodes: (t, node, description).
     pub watch: Vec<usize>,
     pub watched: Vec<(u64, usize, String)>,
+    /// Every datagram a node tried to send over `UDP_MAX` bytes (PR-09):
+    /// (t, node, length, message type). Recorded whether or not the
+    /// datagram is then delivered.
+    pub oversized_datagrams: Vec<(u64, usize, usize, String)>,
 }
 
 impl std::fmt::Debug for World {
@@ -386,6 +390,7 @@ impl World {
             classify_traffic: false,
             watch: Vec::new(),
             watched: Vec::new(),
+            oversized_datagrams: Vec::new(),
         };
         for i in 0..n {
             let at = w.spec.nodes[i].start_at;
@@ -910,6 +915,11 @@ impl World {
         }
         match o {
             Output::SendDatagram { dest, bytes } => {
+                if bytes.len() > panic_button::proto::limits::UDP_MAX {
+                    let kind = self.classify(&bytes);
+                    self.oversized_datagrams
+                        .push((self.now, node, bytes.len(), kind));
+                }
                 if self.capture {
                     self.captured.push((self.now, bytes.clone()));
                 }

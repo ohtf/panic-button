@@ -82,7 +82,11 @@ impl Core {
         open_envelope(pid, &sign_body(&self.keys, body)).to_cbor()
     }
 
-    fn udp(&mut self, dest: UdpDest, envs: &[Vec<u8>]) {
+    // Every send leaves the core through `udp`, `tcp` or `relay_all`, which
+    // keep to the size limits (`spec/03-protocol.md`, Size limits): a
+    // message too big for a datagram goes only by TCP or relay (PR-09).
+
+    pub(crate) fn udp(&mut self, dest: UdpDest, envs: &[Vec<u8>]) {
         for e in envs {
             if e.len() <= limits::UDP_MAX {
                 self.emit(Output::SendDatagram {
@@ -93,7 +97,7 @@ impl Core {
         }
     }
 
-    fn tcp(&mut self, to: SocketAddrV4, envs: &[Vec<u8>]) {
+    pub(crate) fn tcp(&mut self, to: SocketAddrV4, envs: &[Vec<u8>]) {
         for e in envs {
             if e.len() <= limits::TCP_FRAME_MAX {
                 self.emit(Output::SendStream {
@@ -104,7 +108,7 @@ impl Core {
         }
     }
 
-    fn relay_all(&mut self, envs: &[Vec<u8>]) {
+    pub(crate) fn relay_all(&mut self, envs: &[Vec<u8>]) {
         if !self.relays.values().any(|r| r.connected) {
             return;
         }
