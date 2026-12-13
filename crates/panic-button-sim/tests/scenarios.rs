@@ -1359,3 +1359,77 @@ fn a_test_alarm_resolves_itself_after_a_minute() {
         );
     }
 }
+
+/// PR-09 (`spec/03-protocol.md`, Sizes): a UDP payload is at most
+/// `UDP_MAX` (1200) bytes and is never fragmented; a message that does not
+/// fit goes by TCP or relay only. The practice settings are made large
+/// (seed peer list) and the labels and rooms as long as a sender keeps, so
+/// that Config, JoinApproval and CertAnnounce outgrow one datagram. No
+/// node may then try to send a datagram over the limit, and the large
+/// messages must still arrive: the joining computer enrols with the
+/// settings, and alarms are delivered.
+#[test]
+fn pr09_no_datagram_over_udp_max() {
+    use panic_button::proto::PracticeSettings;
+    use panic_button::proto::limits::{STRING_SEND_MAX, UDP_MAX};
+
+    let mut spec = WorldSpec::flat(4, 31);
+    spec.nodes[3].enrolled = false;
+    let mut w = World::new(spec);
+    let long = "x".repeat(STRING_SEND_MAX);
+    for i in 0..4 {
+        w.act_now(
+            i,
+            UserAction::SetOwnSettings {
+                label: Some(long.clone()),
+                room: Some(long.clone()),
+            },
+        );
+    }
+    w.run_until(WARMUP);
+
+    let seeds: Vec<String> = (1..=60)
+        .map(|i| format!("seed-peer-{i:02}.surgery.example.invalid:47474"))
+        .collect();
+    let settings = PracticeSettings {
+        seed_peers: Some(seeds),
+        ..PracticeSettings::default()
+    };
+    w.act_now(0, UserAction::PublishSettings(settings));
+    w.act_now(
+        0,
+        UserAction::Promote {
+            device: w.device_id(1),
+        },
+    );
+    w.run_for(10_000);
+
+    w.act_now(
+        3,
+        UserAction::StartJoin {
+            practice_hint: None,
+        },
+    );
+    w.run_for(6_000);
+    w.act_now(
+        0,
+        UserAction::ApproveJoin {
+            device: w.device_id(3),
+        },
+    );
+    w.run_for(6_000);
+    w.act_now(3, UserAction::ConfirmJoin);
+    w.run_for(30_000);
+    assert!(w.core(3).expect("core").is_enrolled(), "node 3 enrolled");
+
+    let t0 = w.now;
+    let id = w.raise_now(3).expect("raised");
+    w.run_for(5_000);
+    delivered_within(&w, &id, t0, 2_000, [0, 1, 2]);
+
+    assert!(
+        w.oversized_datagrams.is_empty(),
+        "datagrams over {UDP_MAX} bytes: {:?}",
+        w.oversized_datagrams
+    );
+}
