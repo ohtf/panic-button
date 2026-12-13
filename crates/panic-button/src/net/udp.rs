@@ -134,7 +134,14 @@ impl UdpDriver {
         *sh.interfaces.lock().unwrap_or_else(|e| e.into_inner()) = now.to_vec();
     }
 
+    /// Queues a datagram. One over `UDP_MAX` would be fragmented, which
+    /// the protocol forbids; the core never asks for one, so it is dropped
+    /// and logged as a bug.
     pub fn send(&self, dest: UdpDest, bytes: Vec<u8>) {
+        if bytes.len() > crate::proto::limits::UDP_MAX {
+            tracing::error!(len = bytes.len(), "datagram over UDP_MAX not sent (a bug)");
+            return;
+        }
         let _ = self.tx.send((dest, bytes));
     }
 }

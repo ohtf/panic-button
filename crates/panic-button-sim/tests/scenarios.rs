@@ -1369,7 +1369,7 @@ fn a_test_alarm_resolves_itself_after_a_minute() {
 /// messages must still arrive: the joining computer enrols with the
 /// settings, and alarms are delivered.
 #[test]
-fn pr09_no_datagram_over_udp_max() {
+fn no_datagram_is_over_1200_bytes() {
     use panic_button::proto::PracticeSettings;
     use panic_button::proto::limits::{STRING_SEND_MAX, UDP_MAX};
 

@@ -72,12 +72,10 @@ impl Core {
         let pid = hint.unwrap_or(PracticeId::ANY);
         let env = crate::crypto::open_envelope(pid, &crate::crypto::sign_body(&self.keys, &body))
             .to_cbor();
-        self.send_lan_group(std::slice::from_ref(&env));
+        let envs = [env];
+        self.send_lan_group(&envs);
         for a in self.cfg.seed_addrs.clone() {
-            self.emit(crate::core::io::Output::SendDatagram {
-                dest: UdpDest::Unicast(a),
-                bytes: env.clone(),
-            });
+            self.udp(UdpDest::Unicast(a), &envs);
         }
     }
 
@@ -402,25 +400,16 @@ impl Core {
         let body = self.body(wall, Payload::JoinApproval(ap));
         let env = self.open_env(&body);
         self.processed.insert(body.msg_id, wall);
-        let envs = vec![env];
+        let envs = [env];
+        // An approval with a large practice config does not fit a datagram:
+        // then only TCP (to the port in the request) and relays carry it.
         if let Some(from) = jr.from {
-            self.emit(crate::core::io::Output::SendDatagram {
-                dest: UdpDest::Unicast(from),
-                bytes: envs[0].clone(),
-            });
+            self.udp(UdpDest::Unicast(from), &envs);
             let port = jr.req.tcp_port.unwrap_or(self.cfg.port);
-            self.emit(crate::core::io::Output::SendStream {
-                to: SocketAddrV4::new(*from.ip(), port),
-                bytes: envs[0].clone(),
-            });
+            self.tcp(SocketAddrV4::new(*from.ip(), port), &envs);
         }
-        if envs[0].len() <= crate::proto::limits::UDP_MAX {
-            self.send_lan_group(&envs);
-        }
-        self.emit(crate::core::io::Output::SendRelay {
-            relay: None,
-            bytes: envs[0].clone(),
-        });
+        self.send_lan_group(&envs);
+        self.relay_all(&envs);
         // Tell the practice about the new member.
         let ann = self.body(
             wall,
