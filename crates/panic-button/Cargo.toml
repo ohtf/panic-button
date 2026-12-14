@@ -51,7 +51,7 @@ getrandom = "0.4.3"
 hkdf = "0.13"
 http = "1"
 hyper-util = { version = "0.1.21", default-features = false, features = ["client-proxy", "client-proxy-system"] }
-if-addrs = "0.15"
+if-addrs = "0.16"
 jiff = "1.0.3"
 mdns-sd = "0.22"
 minicbor = { version = "2", features = ["alloc"] }
