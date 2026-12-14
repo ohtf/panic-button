@@ -83,6 +83,7 @@ Plus `cargo deny check` and `reuse lint` where installed. CI enforces all of the
 
 - Conventional Commits (`feat(core): ...`, `fix(net): ...`, `docs(spec): ...`). Mention roadmap codes where relevant (`implements R12`).
 - Sign off every commit (`git commit -s`) per the DCO in `CONTRIBUTING.md`.
+- **Merged branches:** after a PR merges, delete its task branch locally and on `origin`, then prune stale tracking refs. Marcus has approved this cleanup. First check that the intended base contains the full change, each branch tip still matches the merged PR head and no worktree or open PR uses the branch. If unsure, keep the branch and ask.
 - Commit each validated coherent parcel without waiting to be asked.
 - **Push policy:** while the repository has one active maintainer (Solo tier), agents working in a session with the maintainer may commit and push directly to `main` on `ohtf/panic-button` without waiting to be asked, because each change is an atomic, conventional commit that is easy to roll back (confirmed by Marcus Baw, 2026-11-14). Once a second regular contributor joins, switch to milestone branches `m<milestone>/<short-topic>` (for example `m2/alarm-state-crdt`) and PRs, one per milestone task where practical.
 - PR descriptions: a two-or-three-line summary, then detail folded in `<details><summary>` (house-style [commits.md](https://github.com/pacharanero/house-style/blob/main/commits.md#pull-request-descriptions)).
@@ -107,7 +108,7 @@ A nightly agent follows [spec/nightly.md](spec/nightly.md), the reviewed runbook
 
 ## Approval required
 
-Ask before publishing releases, creating tags, deleting branches, force-pushing, changing repository settings or secrets, making the repository public, or posting issues or comments.
+Ask before publishing releases, creating tags, deleting branches outside the merged-branch cleanup above, force-pushing, changing repository settings or secrets, making the repository public, or posting issues or comments.
 
 ## Publicity
 
