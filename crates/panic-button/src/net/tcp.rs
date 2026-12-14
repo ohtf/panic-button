@@ -202,6 +202,55 @@ mod tests {
         assert_ne!(d.port(), 0);
     }
 
+    /// PR-38: at most 64 outbound connections at once. A frame to a 65th
+    /// peer is dropped without connecting, while peers already in the pool
+    /// still get their frames.
+    #[tokio::test]
+    async fn outbound_connections_are_limited_to_64() {
+        let mut peers = Vec::new();
+        for _ in 0..=MAX_OUTBOUND {
+            let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .await
+                .expect("bind");
+            let port = l.local_addr().expect("addr").port();
+            peers.push((SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), l));
+        }
+        let (tx, _rx) = mpsc::channel(8);
+        let d = TcpDriver::start(0, tx).await.expect("listen");
+        for (to, _) in &peers {
+            d.send(*to, vec![1]);
+        }
+        let (extra, extra_listener) = peers.pop().expect("65 peers");
+        {
+            let pool = d.pool.lock().expect("pool");
+            assert_eq!(pool.len(), MAX_OUTBOUND);
+            assert!(!pool.contains_key(&extra), "no slot for the 65th peer");
+        }
+
+        // The first 64 really connect and receive their frame, and a second
+        // frame to a pooled peer is not dropped by the limit.
+        d.send(peers[0].0, vec![2]);
+        for (i, (_, l)) in peers.iter().enumerate() {
+            let (mut s, _) = tokio::time::timeout(Duration::from_secs(5), l.accept())
+                .await
+                .expect("connected in time")
+                .expect("accept");
+            let want: &[u8] = if i == 0 { &[1, 2] } else { &[1] };
+            for b in want {
+                let mut frame = [0u8; 5];
+                tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut frame))
+                    .await
+                    .expect("frame in time")
+                    .expect("read");
+                assert_eq!(frame, [0, 0, 0, 1, *b]);
+            }
+        }
+
+        // The 65th peer is never connected to.
+        let r = tokio::time::timeout(Duration::from_millis(300), extra_listener.accept()).await;
+        assert!(r.is_err(), "the 65th peer was connected to");
+    }
+
     #[tokio::test]
     async fn frames_round_trip_over_loopback() {
         let (tx, mut rx) = mpsc::channel(8);
