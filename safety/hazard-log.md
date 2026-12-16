@@ -7,7 +7,7 @@ Format follows DCB0129. Ratings are **proposed** and must be reviewed by the man
 Likelihood: Very low (1), Low (2), Medium (3), High (4), Very high (5).
 Consequence (severity): Minor (1), Significant (2), Considerable (3), Major (4), Catastrophic (5).
 
-The risk level comes from the example clinical risk matrix in NHS Digital's DCB0129 Implementation Guidance v3.2 (2 May 2018), Table 9. DCB0160 Implementation Guidance v4.2 has the same table.
+This draft uses the example clinical risk matrix in NHS Digital's [DCB0129 Implementation Guidance](https://digital.nhs.uk/data-and-information/information-standards/information-standards-and-data-collections-including-extractions/publications-and-notifications/standards-and-collections/dcb0129-clinical-risk-management-its-application-in-the-manufacture-of-health-it-systems) v3.2 (2 May 2018), Table 9. DCB0160 Implementation Guidance v4.2 has the same table. Read across the likelihood row to the consequence column. Residual ratings assume the listed controls work. The evidence below shows which controls still need testing or implementation.
 
 | Likelihood | Minor (1) | Significant (2) | Considerable (3) | Major (4) | Catastrophic (5) |
 |---|---|---|---|---|---|
@@ -25,7 +25,7 @@ What each level means, from Table 10 of the same guidance:
 4. Mandatory elimination of hazards, or addition of control measures to reduce risk to an acceptable level.
 5. Unacceptable level of risk.
 
-Until 2026-12-16 the risk column used a five-word scale (Very low to Very high) rather than these levels. Seven ratings were one level higher than this matrix gives: the initial risk of H02, H05, H07, H09, H10 and H18, and the residual risk of H07. They were corrected to the matrix then. The likelihood and consequence ratings were not changed.
+On 2026-12-16 we replaced the previous risk labels (Very low to Very high) with the levels in Table 9. This corrected seven scores down by one level: the initial risk of H02, H05, H07, H09, H10 and H18, and the residual risk of H07. The likelihood and consequence ratings stayed the same.
 
 ## Hazards
 
@@ -45,7 +45,7 @@ Until 2026-12-16 the risk column used a five-word scale (Very low to Very high) 
 | H12 | Loss of admin control | Sole admin leaves; keys lost | Cannot add or remove devices; revoked laptops stay enrolled | 3 / 3 / 3 | 2-admin warning (FR-ADM-004); recovery kit (04, flow D); non-cascade revocation | 1 / 3 / 2 |
 | H13 | Lost or stolen device keeps access | Laptop theft | Read or inject alarms | 2 / 2 / 2 | Revocation and rotation; relay enforcement; DPAPI | 1 / 2 / 1 |
 | H14 | Update breaks interoperability | Mixed versions in a practice | Partial delivery | 2 / 5 / 4 | Versioning rules (03); N-1 compatibility (NFR-COMP-001); mixed-version warning in admin view; managed updates | 1 / 5 / 3 |
-| H15 | Reliance on Panic Button instead of emergency services | Users or practices treat it as a monitored alarm or a 999 route | Delayed emergency response | 3 / 5 / 4 | Clear documentation and first-run text that Panic Button calls colleagues nearby only; practice emergency procedures remain primary | 2 / 5 / 4 (accepted with documentation; review) |
+| H15 | Reliance on Panic Button instead of emergency services | Users or practices treat it as a monitored alarm or a 999 route | Delayed emergency response | 3 / 5 / 4 | Clear documentation and first-run text that Panic Button calls colleagues nearby only; practice emergency procedures remain primary | 2 / 5 / 4 (open) |
 | H16 | Lone person (home profile) with no responder | Nobody else present or enrolled | No help arrives | 3 / 5 / 4 | Home profile out of v1 scope; when introduced, require at least one other device and display "This only alerts people on your devices"; integration outputs to remote contacts (1.1) | n/a in v1 |
 | H17 | Drill fatigue or alarm mistaken for drill | Too many or audible drills; drill flag misread | Real alarm ignored | 2 / 4 / 3 | Silent drills by default; drills visually distinct; real alarms never use drill styling (P12) | 1 / 4 / 2 |
 | H18 | Agent prevents clinical work | Alert window steals focus or keystrokes into the clinical system | Data entry error in patient record | 2 / 3 / 2 | No default button; non-activating window (FR-RCV-002, FR-RCV-008); future HID uses vendor-defined interface, not keystrokes | 1 / 3 / 2 |
@@ -168,6 +168,6 @@ Found since the initial draft; not yet rated:
 ## Open actions
 
 - CSO to confirm the matrix and the ratings, and rate the proposed causes above.
-- CSO to decide H15's residual risk. It is level 4, which Table 10 says requires elimination or further controls, so "accepted with documentation" needs a recorded justification or more controls.
+- H15 remains open. The proposed residual risk is level 4 even with the warning and documentation. Under Table 10 the team must eliminate the hazard or add controls to reduce the risk to an acceptable level. The CSO must review the evidence and reassess the residual risk.
 - Run the hardware lab protocol (R44) and the run-throughs on Windows and macOS (R33), and add their results here.
 - Review H15 wording with practice managers during the pilot.
