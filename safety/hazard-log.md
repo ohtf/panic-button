@@ -5,35 +5,54 @@ Format follows DCB0129. Ratings are **proposed** and must be reviewed by the man
 ## Risk matrix
 
 Likelihood: Very low (1), Low (2), Medium (3), High (4), Very high (5).
-Consequence: Minor (1), Significant (2), Considerable (3), Major (4), Catastrophic (5).
-Risk rating: 1 Very low, 2 Low, 3 Medium, 4 High, 5 Very high, using the DCB0129 risk matrix (to be inserted by the CSO).
+Consequence (severity): Minor (1), Significant (2), Considerable (3), Major (4), Catastrophic (5).
+
+The risk level comes from the example clinical risk matrix in NHS Digital's DCB0129 Implementation Guidance v3.2 (2 May 2018), Table 9. DCB0160 Implementation Guidance v4.2 has the same table.
+
+| Likelihood | Minor (1) | Significant (2) | Considerable (3) | Major (4) | Catastrophic (5) |
+|---|---|---|---|---|---|
+| Very high (5) | 3 | 4 | 4 | 5 | 5 |
+| High (4) | 2 | 3 | 3 | 4 | 5 |
+| Medium (3) | 2 | 2 | 3 | 3 | 4 |
+| Low (2) | 1 | 2 | 2 | 3 | 4 |
+| Very low (1) | 1 | 1 | 2 | 2 | 3 |
+
+What each level means, from Table 10 of the same guidance:
+
+1. Acceptable, no further action required.
+2. Acceptable where the cost of further reduction outweighs the benefits gained, or where further risk reduction is impractical.
+3. Undesirable level of risk. Attempts should be made to reduce it; it is acceptable only when further risk reduction is impractical.
+4. Mandatory elimination of hazards, or addition of control measures to reduce risk to an acceptable level.
+5. Unacceptable level of risk.
+
+Until 2026-12-16 the risk column used a five-word scale (Very low to Very high) rather than these levels. Seven ratings were one level higher than this matrix gives: the initial risk of H02, H05, H07, H09, H10 and H18, and the residual risk of H07. They were corrected to the matrix then. The likelihood and consequence ratings were not changed.
 
 ## Hazards
 
 | ID | Hazard | Causes | Effect | Init L / C / Risk | Controls (spec refs) | Residual L / C / Risk |
 |---|---|---|---|---|---|---|
-| H01 | Alarm not delivered to anyone | Network blocks all paths; agent not running; device not enrolled | Person in danger gets no help | 3 / 5 / High | Multi-path delivery (ADR 0004); re-flood; relay; honest status light (FR-STS-003, P8); sender panel shows non-delivery (05, "Could not reach other devices"); watchdog (FR-PLT-002); drills (FR-DRL); coverage view | 1 / 5 / Medium |
-| H02 | Alarm delivered but not noticed | Muted or missing speakers; user away; window hidden; locked screen | Delayed or no response | 3 / 4 / High | Audio status in receipt and heartbeat; amber status; override mute (FR-RCV-009); topmost window, taskbar flash; looping escalating sound; responder list visible to sender | 2 / 4 / Medium |
-| H03 | Sender falsely reassured | UI shows delivery or responders when there are none | Sender stops seeking other help | 2 / 5 / High | Delivery count only from real receipts (P10); "Not yet delivered" at 5 s; explicit failure message at 15 s | 1 / 5 / Medium |
-| H04 | Accidental alarm | Mis-click; object on keyboard; knee on button | Alarm fatigue; disruption; staff disable software | 4 / 2 / Medium | 1.5 s hold; soft cue during hold; cancel as sent in error; near-miss logging; lab test L10 | 2 / 2 / Low |
-| H05 | Malicious false alarm by outsider | Spoofed or replayed packets | Disruption; fatigue | 3 / 2 / Medium | Signatures, certs, encryption, persisted dedupe, max life (04; P2, P5) | 1 / 2 / Very low |
-| H06 | Malicious false alarm by insider | Enrolled user abuses system | Disruption | 2 / 2 / Low | Attribution and audit; admin revocation | 2 / 2 / Low |
-| H07 | Aggressor alerted by activation | Audible sound on sender device | Escalation of violence | 3 / 4 / High | Silent to room (ADR 0008); soft non-alarm cue only during hold; neutral sender panel | 1 / 4 / Medium |
-| H08 | Stale alarm triggers response | Device wakes after incident; replay | Wasted response; fatigue | 3 / 1 / Low | Anti-entropy sync, max life, expiry (FR-ALM-008; P5; S8) | 1 / 1 / Very low |
-| H09 | Wrong location shown | Room misconfigured; hot-desking | Responders go to the wrong room | 3 / 4 / High | Room set at enrolment; room in tray menu; admin coverage shows rooms; optional confirm on login (post-v1); user display name shown | 2 / 4 / Medium |
-| H10 | Remote session users unprotected | Citrix/RDS/thin clients | User believes they are covered | 3 / 4 / High | Remote session detection with visible disabled state (FR-PLT-003); documented limitation; IT guidance | 2 / 4 / Medium |
-| H11 | Confusion with fire alarm | Similar sound pattern | Evacuation instead of help, or the reverse | 2 / 4 / Medium | Distinct rhythmic patterns (FR-RCV-011); choice of patterns; lab test L14; practice guidance | 1 / 4 / Low |
-| H12 | Loss of admin control | Sole admin leaves; keys lost | Cannot add or remove devices; revoked laptops stay enrolled | 3 / 3 / Medium | 2-admin warning (FR-ADM-004); recovery kit (04, flow D); non-cascade revocation | 1 / 3 / Low |
-| H13 | Lost or stolen device keeps access | Laptop theft | Read or inject alarms | 2 / 2 / Low | Revocation and rotation; relay enforcement; DPAPI | 1 / 2 / Very low |
-| H14 | Update breaks interoperability | Mixed versions in a practice | Partial delivery | 2 / 5 / High | Versioning rules (03); N-1 compatibility (NFR-COMP-001); mixed-version warning in admin view; managed updates | 1 / 5 / Medium |
-| H15 | Reliance on Panic Button instead of emergency services | Users or practices treat it as a monitored alarm or a 999 route | Delayed emergency response | 3 / 5 / High | Clear documentation and first-run text that Panic Button calls colleagues nearby only; practice emergency procedures remain primary | 2 / 5 / High (accepted with documentation; review) |
-| H16 | Lone person (home profile) with no responder | Nobody else present or enrolled | No help arrives | 3 / 5 / High | Home profile out of v1 scope; when introduced, require at least one other device and display "This only alerts people on your devices"; integration outputs to remote contacts (1.1) | n/a in v1 |
-| H17 | Drill fatigue or alarm mistaken for drill | Too many or audible drills; drill flag misread | Real alarm ignored | 2 / 4 / Medium | Silent drills by default; drills visually distinct; real alarms never use drill styling (P12) | 1 / 4 / Low |
-| H18 | Agent prevents clinical work | Alert window steals focus or keystrokes into the clinical system | Data entry error in patient record | 2 / 3 / Medium | No default button; non-activating window (FR-RCV-002, FR-RCV-008); future HID uses vendor-defined interface, not keystrokes | 1 / 3 / Low |
+| H01 | Alarm not delivered to anyone | Network blocks all paths; agent not running; device not enrolled | Person in danger gets no help | 3 / 5 / 4 | Multi-path delivery (ADR 0004); re-flood; relay; honest status light (FR-STS-003, P8); sender panel shows non-delivery (05, "Could not reach other devices"); watchdog (FR-PLT-002); drills (FR-DRL); coverage view | 1 / 5 / 3 |
+| H02 | Alarm delivered but not noticed | Muted or missing speakers; user away; window hidden; locked screen | Delayed or no response | 3 / 4 / 3 | Audio status in receipt and heartbeat; amber status; override mute (FR-RCV-009); topmost window, taskbar flash; looping escalating sound; responder list visible to sender | 2 / 4 / 3 |
+| H03 | Sender falsely reassured | UI shows delivery or responders when there are none | Sender stops seeking other help | 2 / 5 / 4 | Delivery count only from real receipts (P10); "Not yet delivered" at 5 s; explicit failure message at 15 s | 1 / 5 / 3 |
+| H04 | Accidental alarm | Mis-click; object on keyboard; knee on button | Alarm fatigue; disruption; staff disable software | 4 / 2 / 3 | 1.5 s hold; soft cue during hold; cancel as sent in error; near-miss logging; lab test L10 | 2 / 2 / 2 |
+| H05 | Malicious false alarm by outsider | Spoofed or replayed packets | Disruption; fatigue | 3 / 2 / 2 | Signatures, certs, encryption, persisted dedupe, max life (04; P2, P5) | 1 / 2 / 1 |
+| H06 | Malicious false alarm by insider | Enrolled user abuses system | Disruption | 2 / 2 / 2 | Attribution and audit; admin revocation | 2 / 2 / 2 |
+| H07 | Aggressor alerted by activation | Audible sound on sender device | Escalation of violence | 3 / 4 / 3 | Silent to room (ADR 0008); soft non-alarm cue only during hold; neutral sender panel | 1 / 4 / 2 |
+| H08 | Stale alarm triggers response | Device wakes after incident; replay | Wasted response; fatigue | 3 / 1 / 2 | Anti-entropy sync, max life, expiry (FR-ALM-008; P5; S8) | 1 / 1 / 1 |
+| H09 | Wrong location shown | Room misconfigured; hot-desking | Responders go to the wrong room | 3 / 4 / 3 | Room set at enrolment; room in tray menu; admin coverage shows rooms; optional confirm on login (post-v1); user display name shown | 2 / 4 / 3 |
+| H10 | Remote session users unprotected | Citrix/RDS/thin clients | User believes they are covered | 3 / 4 / 3 | Remote session detection with visible disabled state (FR-PLT-003); documented limitation; IT guidance | 2 / 4 / 3 |
+| H11 | Confusion with fire alarm | Similar sound pattern | Evacuation instead of help, or the reverse | 2 / 4 / 3 | Distinct rhythmic patterns (FR-RCV-011); choice of patterns; lab test L14; practice guidance | 1 / 4 / 2 |
+| H12 | Loss of admin control | Sole admin leaves; keys lost | Cannot add or remove devices; revoked laptops stay enrolled | 3 / 3 / 3 | 2-admin warning (FR-ADM-004); recovery kit (04, flow D); non-cascade revocation | 1 / 3 / 2 |
+| H13 | Lost or stolen device keeps access | Laptop theft | Read or inject alarms | 2 / 2 / 2 | Revocation and rotation; relay enforcement; DPAPI | 1 / 2 / 1 |
+| H14 | Update breaks interoperability | Mixed versions in a practice | Partial delivery | 2 / 5 / 4 | Versioning rules (03); N-1 compatibility (NFR-COMP-001); mixed-version warning in admin view; managed updates | 1 / 5 / 3 |
+| H15 | Reliance on Panic Button instead of emergency services | Users or practices treat it as a monitored alarm or a 999 route | Delayed emergency response | 3 / 5 / 4 | Clear documentation and first-run text that Panic Button calls colleagues nearby only; practice emergency procedures remain primary | 2 / 5 / 4 (accepted with documentation; review) |
+| H16 | Lone person (home profile) with no responder | Nobody else present or enrolled | No help arrives | 3 / 5 / 4 | Home profile out of v1 scope; when introduced, require at least one other device and display "This only alerts people on your devices"; integration outputs to remote contacts (1.1) | n/a in v1 |
+| H17 | Drill fatigue or alarm mistaken for drill | Too many or audible drills; drill flag misread | Real alarm ignored | 2 / 4 / 3 | Silent drills by default; drills visually distinct; real alarms never use drill styling (P12) | 1 / 4 / 2 |
+| H18 | Agent prevents clinical work | Alert window steals focus or keystrokes into the clinical system | Data entry error in patient record | 2 / 3 / 2 | No default button; non-activating window (FR-RCV-002, FR-RCV-008); future HID uses vendor-defined interface, not keystrokes | 1 / 3 / 2 |
 
 ## Evidence for the controls
 
-Recorded 2026-12-11 against the code on `main` (R45). For each hazard: the controls that are built and what shows they work, then the controls that are not built or not yet shown. Ratings above are unchanged: re-rating is for the CSO.
+Recorded 2026-12-11 against the code on `main` (R45). For each hazard: the controls that are built and what shows they work, then the controls that are not built or not yet shown. The likelihood and consequence ratings above are unchanged: re-rating is for the CSO.
 
 Where the evidence is:
 
@@ -149,5 +168,6 @@ Found since the initial draft; not yet rated:
 ## Open actions
 
 - CSO to confirm the matrix and the ratings, and rate the proposed causes above.
+- CSO to decide H15's residual risk. It is level 4, which Table 10 says requires elimination or further controls, so "accepted with documentation" needs a recorded justification or more controls.
 - Run the hardware lab protocol (R44) and the run-throughs on Windows and macOS (R33), and add their results here.
 - Review H15 wording with practice managers during the pilot.
