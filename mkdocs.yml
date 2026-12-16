@@ -52,6 +52,7 @@ nav:
       - Specification: https://github.com/ohtf/panic-button/tree/main/spec
 
 copyright: >-
+  An experimental project of the <a href="https://openhealthtechnology.org">Open Health Technology Foundation</a>.<br>
   Copyright &copy; 2026 Open Health Technology Foundation contributors.
   Text CC-BY-SA-4.0; code AGPL-3.0-or-later with an app store exception.
   Source <a href="https://github.com/ohtf/panic-button">ohtf/panic-button</a>.
