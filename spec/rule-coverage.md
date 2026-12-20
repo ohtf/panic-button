@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). Checked against the code on 2026-11-21, and updated 2026-12-10, 2026-12-12, 2026-12-13 and 2026-12-14.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-20.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -13,7 +13,7 @@ Test names are function names; search for them. Paths:
 |---|---|
 | `proto/`, `crypto/`, `core/`, `net/`, `store/`, `agent/`, `relay/` | `crates/panic-button/src/` |
 | `tests/` | `crates/panic-button/tests/` |
-| `sim:` | `crates/panic-button-sim/tests/scenarios.rs` |
+| `sim:` | `crates/panic-button-sim/tests/scenarios.rs` and `tests/scenarios/delivery.rs` in the same crate |
 | `prop:` | `crates/panic-button-sim/tests/properties.rs` (P1 to P12, `spec/07-testing.md`) |
 | `desktop/` | `apps/desktop/src-tauri/src/` |
 | `fuzz:` | `fuzz/fuzz_targets/` |
@@ -80,15 +80,15 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 |---|---|---|---|
 | PR-36 | UDP socket on the port, joins the multicast group on every interface, TTL 1, bind retried for 30 s | `tests/netns/run.sh` (real sockets, S1, S2); `net/mod.rs` `a_busy_udp_port_is_tried_again` (Linux) | Covered |
 | PR-37 | Broadcast to 255.255.255.255 and each directed broadcast address | `sim:` `s2_multicast_blocked_broadcast_allowed`; netns S2 | Covered |
-| PR-38 | TCP: length-prefixed frames, ephemeral port if busy, advertised in the heartbeat, 64 outbound connections | `net/tcp.rs` `frames_round_trip_over_loopback`, `a_busy_tcp_port_falls_back_to_another`, `outbound_connections_are_limited_to_64`; netns | Covered (connection limit 2026-12-14). Not checked: that a slot freed by a closed connection is reused |
-| PR-39 | mDNS discovery | none (netns runs with mDNS off) | Not tested |
+| PR-38 | TCP: length-prefixed frames, ephemeral port if busy, advertised in the heartbeat, 64 outbound connections | `net/tcp.rs` `frames_round_trip_over_loopback`, `a_busy_tcp_port_falls_back_to_another`, `outbound_connections_are_limited_to_64` | The listener falls back, but heartbeats still advertise the configured port. Reuse of a freed slot is untested |
+| PR-39 | mDNS discovery | `tests/netns/run.sh mdns` | Two agents find each other and deliver an alarm with group heartbeats blocked. A third with mDNS off stays red. The test does not inspect individual TXT fields |
 | PR-40 | Seed peers get unicast heartbeats and TCP | `sim:` `s3_unicast_only_with_seed_peer`; `gui:` (three copies on loopback by seed peers) | Covered |
 | PR-41 | Path classes: `lan_group`, `unicast_only`, `relay_only`, indirect | `core/peers.rs` `classes`; `net/udp.rs` `classification` | Covered |
 | PR-42 | Raising sends by every transport at once | `sim:` `s1` to `s6`; P1 | Covered |
 | PR-43 | UDP retransmit schedule | `core/time.rs` `retransmit_schedule_matches_spec` | Covered |
-| PR-44 | TCP resend at 2 s and 10 s to peers without a Receipt | P1 in random worlds with loss | Indirect |
-| PR-45 | Undecodable envelopes are dropped and counted | `tests/messages.rs` `decoders_never_panic`, `mutated_messages_never_panic`; `prop:` `p2_p11_attacks` (garbage, bit flips); `fuzz:` `core_handle_datagram` | Dropping covered; counting covered only for other versions (PR-66) |
-| PR-46 | Unknown sender cert: hold the message up to 30 s and ask for certs | `sim:` `s15_token_enrolment_with_stale_epoch` | Indirect |
+| PR-44 | TCP resend at 2 s and 10 s to peers without a Receipt | `sim:` `tcp_retries_only_for_missing_receipts` | Covered |
+| PR-45 | Undecodable envelopes are dropped and counted | `sim:` `malformed_envelopes_are_counted`; `tests/messages.rs` `decoders_never_panic`, `mutated_messages_never_panic`; `prop:` `p2_p11_attacks`; `fuzz:` `core_handle_datagram` | Covered |
+| PR-46 | Unknown sender cert: hold the message up to 30 s and ask for certs | `sim:` `an_alarm_waits_30_seconds_for_its_senders_certificate` | Covered for alarms, with the certificate arriving 1 ms either side of the deadline |
 | PR-47 | Dedupe by msg_id, kept across restarts for alarm types | `sim:` `s11_replays_never_re_alert`; P3 (across crash and restart) | Covered |
 | PR-48 | A Receipt for each AlarmRaised that is not a drill, expired or our own | `core/alarm.rs` `p10_delivered_counts_distinct_receipt_senders_not_origin`; P10 | Covered |
 | PR-49 | Re-flood once, skipping segments someone else covered | `sim:` `s4_two_vlans_bridged_by_dual_homed_node`; `prop:` `p7_bounded_traffic` | Covered |
@@ -99,7 +99,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | ID | Rule | Tests | Status |
 |---|---|---|---|
 | PR-51 | Alarm state is a function of the set of messages | `core/alarm.rs` `derivation_is_order_independent`; P4 | Covered |
-| PR-52 | Events before their AlarmRaised are held, and the alarm is requested | `sim:` `an_event_before_its_alarm_is_applied_when_the_alarm_arrives`; P4 | Holding covered; the request for the alarm is indirect |
+| PR-52 | Events before their AlarmRaised are held, and the alarm is requested | `sim:` `an_event_before_its_alarm_is_applied_when_the_alarm_arrives`; P4 | Covered, including the requested alarm id and destination |
 | PR-53 | Closed is the earliest valid Resolved or origin's Cancelled, and stays closed | `core/alarm.rs` `earliest_closure_wins` | Covered |
 | PR-54 | Expired after `ALARM_MAX_LIFE` if not closed | `core/alarm.rs` `fr_alm_008_expiry_and_skew` | Covered |
 | PR-55 | Alerting rules; first seen after expiry goes to history without alerting | `sim:` `s8_asleep_through_alarm_sees_history_only`, `s9_wakes_during_open_alarm_raised_10_minutes_ago`; P5 | Covered |
@@ -126,9 +126,9 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | PR-71 | Token network overrides (key 10) | `proto/token.rs` `string_round_trip` (with overrides) | Covered |
 | PR-72 | Relay frame types | `proto/relay.rs` `frames_round_trip` | Covered |
 | PR-73 | Unknown enumerated values decode and are kept; unknown roles carry no authority | `tests/messages.rs` `unknown_alarm_kind_survives_as_other`; `tests/certs.rs` `unknown_roles_carry_no_authority` | Covered for alarm kinds and roles |
-| PR-74 | SyncRequest `to`: only the named device answers | `sim:` `s5_two_vlans_via_relay`, `s6_wifi_isolation_with_relay` | Indirect |
-| PR-75 | SyncRequest `alarm_digest`: the responder repairs the other way too | P4 | Indirect |
-| PR-76 | JoinRequest `tcp_port`, for an approval too big for a datagram | `sim:` `join_by_approval_on_the_lan` | Indirect |
+| PR-74 | SyncRequest `to`: only the named device answers | `sim:` `relay_sync_replies_and_reverse_requests_follow_the_address_and_digest` | Covered with and without `to` |
+| PR-75 | SyncRequest `alarm_digest`: the responder repairs the other way too | `sim:` `relay_sync_replies_and_reverse_requests_follow_the_address_and_digest`; P4 | Covered for matching and differing digests and a repeated request |
+| PR-76 | JoinRequest `tcp_port`, for an approval too big for a datagram | `sim:` `no_datagram_is_over_1200_bytes` | Indirect. Join requests have the same fallback port problem as PR-38 |
 | PR-77 | Token `issuer_chain` | `tests/certs.rs` `token_enrolment_end_to_end`; `sim:` `s15_token_enrolment_with_stale_epoch` | Covered |
 | PR-78 | Alarm digest covers the AlarmRaised and every AlarmEvent | `core/digest.rs` `alarm_digest_is_order_independent` | Covered |
 
@@ -200,4 +200,4 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
 
-Not tested, or only indirectly: PR-39, PR-44, PR-46, PR-52 (the request for the alarm), PR-74 to PR-76, SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step), SE-34 (grace end). Tests for nine more rules were added on 2026-12-10, for PR-06 on 2026-12-12, PR-09 on 2026-12-13 and PR-38's connection limit on 2026-12-14.
+Still to check: PR-38 and PR-76 (fallback TCP port), SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step) and SE-34 (grace end).

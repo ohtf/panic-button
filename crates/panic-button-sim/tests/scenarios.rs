@@ -15,6 +15,9 @@ use panic_button::core::time::MINUTE;
 use panic_button::proto::{AudioStatus, MsgId, StatusLevel};
 use panic_button_sim::*;
 
+#[path = "scenarios/delivery.rs"]
+mod delivery;
+
 const WARMUP: u64 = 40_000;
 
 fn status_of(w: &World, i: usize) -> (Option<StatusLevel>, Vec<StatusReason>) {
@@ -1257,8 +1260,8 @@ fn an_unknown_alarm_kind_alerts_as_help() {
     }
 }
 
-/// PR-52: an event that arrives before its alarm is held, then applied
-/// when the alarm arrives.
+/// PR-52: ask for the missing raise by alarm id, hold the event and apply
+/// it when the raise arrives.
 #[test]
 fn an_event_before_its_alarm_is_applied_when_the_alarm_arrives() {
     use panic_button::proto::{
@@ -1302,8 +1305,12 @@ fn an_event_before_its_alarm_is_applied_when_the_alarm_arrives() {
             up: false,
         },
     );
+    w.watch = vec![3];
     w.inject(t + 10, 3, attacker(), coming);
     w.run_for(2_000);
+    let request = delivery::request_to(&w, attacker());
+    assert_eq!(request.ids, [id]);
+    assert_ne!(request.want & panic_button::proto::want::OPEN_ALARMS, 0);
     assert!(
         view_of(&w, 3, &id).is_none(),
         "an event alone made an alarm"

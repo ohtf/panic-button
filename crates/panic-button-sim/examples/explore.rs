@@ -7,10 +7,19 @@
 //! `cargo run --release -p panic-button-sim --example explore -- world 0 200 30`
 //! (kind: world | skew | attack | revocation; first seed; count; max nodes)
 
-use panic_button_sim::world::Segment;
+use panic_button_sim::world::{Destination, Packet, Segment, World};
 use panic_button_sim::worlds::*;
 use rand_chacha::ChaCha20Rng;
 use rand_chacha::rand_core::{Rng, SeedableRng};
+
+fn describe(w: &World, packet: &Packet) -> String {
+    let kind = w.classify(&packet.bytes);
+    match packet.dest {
+        Destination::Udp(dest) => format!("udp {dest:?} {kind}"),
+        Destination::Tcp(to) => format!("tcp {to} {kind}"),
+        Destination::Relay => format!("relay {kind}"),
+    }
+}
 
 fn params(seed: u64, max_nodes: usize, skew: bool) -> Params {
     let mut r = ChaCha20Rng::seed_from_u64(seed ^ 0x5eed);
@@ -41,7 +50,6 @@ fn params(seed: u64, max_nodes: usize, skew: bool) -> Params {
 }
 
 fn detail(seed: u64, max: usize, node: usize) {
-    use panic_button_sim::world::World;
     let p = match std::env::var("CASE") {
         Ok(c) => Params::parse_debug(&c).expect("CASE parses"),
         Err(_) => params(seed, max, std::env::var_os("SKEW").is_some()),
@@ -129,8 +137,8 @@ fn detail(seed: u64, max: usize, node: usize) {
                     .map(|p| p.class(panic_button::core::Mono(w2.now)))
             );
         }
-        for (t, n, d) in w2.watched.iter().filter(|(t, _, _)| *t < T0 + 3000) {
-            println!("  {t} node {n}: {d}");
+        for p in w2.watched.iter().filter(|p| p.t < T0 + 3000) {
+            println!("  {} node {}: {}", p.t, p.node, describe(&w2, p));
         }
         for (k, v) in &w2.counters.by_type {
             if k.contains("Alarm") {
@@ -187,9 +195,9 @@ fn p4(seed: u64, max: usize) {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    for (t, n, d) in &w.watched {
-        if *t >= from && *t < to {
-            println!("  {t} node {n}: {d}");
+    for p in &w.watched {
+        if p.t >= from && p.t < to {
+            println!("  {} node {}: {}", p.t, p.node, describe(&w, p));
         }
     }
     for (id, (o, t)) in &w.raised {
@@ -298,11 +306,12 @@ fn main() {
             },
         );
         w.run_until(T0 + 45_000);
-        for (t, node, d) in &w.watched {
+        for p in &w.watched {
+            let d = describe(&w, p);
             if d.contains(&format!("to Some({victim})"))
-                || (*node == 0 && d.contains("KeyShare") && *t < T0 + 100)
+                || (p.node == 0 && d.contains("KeyShare") && p.t < T0 + 100)
             {
-                println!("  {t} node {node}: {d}");
+                println!("  {} node {}: {d}", p.t, p.node);
             }
         }
         println!(

@@ -7,7 +7,7 @@
 # bridges, with nftables and bridge port isolation shaping what gets through.
 #
 # Usage: tests/netns/run.sh [scenario...]   (default: all)
-# Scenarios: s1 s2 s4 s7 (LAN), s5 s6 s12 s14 (relay and revocation), admin, join
+# Scenarios: s1 s2 mdns s4 s7 (LAN), s5 s6 s12 s14 (relay and revocation), admin, join
 #
 # Re-executes itself in a private network and mount namespace (as root in
 # CI, or in an unprivileged user namespace where the kernel allows it). Needs ip, nft and the
@@ -100,7 +100,7 @@ practice() {
 start() {
   local node=$1; shift
   {
-    printf '[network]\nport = %s\nmdns = false\n' "$PORT"
+    printf '[network]\nport = %s\nmdns = %s\n' "$PORT" "${MDNS:-false}"
     [[ $# -gt 0 ]] && printf '%s\n' "$@"
     [[ -d $WORK/$node || -n ${NO_TOKEN:-} ]] || printf '[enrolment]\ntoken_file = "%s"\n' "$WORK/token.$node"
   } > "$WORK/$node.toml"
@@ -205,6 +205,26 @@ s2() {
   for n in n1 n2 n3; do expect_level "$n" green 25; done
   raise_and_expect n1 3 n2 n3
   pass "S2 multicast blocked"
+}
+
+# PR-39, H01: allow mDNS but block both ways of finding peers by group
+# heartbeat. No seeds or relay. A third member with mDNS off stays isolated.
+mdns() {
+  bridge br0
+  for i in 1 2 3; do attach "n$i" br0 "10.10.0.$i/24"; done
+  nft add table bridge panic-button
+  nft add chain bridge panic-button filter_forward '{ type filter hook forward priority 0; }'
+  nft add rule bridge panic-button filter_forward ip daddr 224.0.0.251 udp dport 5353 accept
+  nft add rule bridge panic-button filter_forward ip daddr '{ 224.0.0.0/4, 10.10.0.255, 255.255.255.255 }' drop
+  practice n1
+  MDNS=true start n1
+  MDNS=true start n2
+  start n3
+  wait_ready n1 n2 n3
+  for n in n1 n2; do expect_level "$n" green 40; done
+  raise_and_expect n2 3 n1
+  expect_level n3 red 5
+  pass "mDNS discovery with group heartbeats blocked"
 }
 
 # S4: two unrouted VLANs bridged by one dual-homed device.
@@ -459,7 +479,7 @@ join() {
 }
 
 scenarios=("$@")
-[[ ${#scenarios[@]} -eq 0 ]] && scenarios=(s1 s2 s4 s7 s5 s5lp s6 s12 s14 admin join)
+[[ ${#scenarios[@]} -eq 0 ]] && scenarios=(s1 s2 mdns s4 s7 s5 s5lp s6 s12 s14 admin join)
 if [[ ${#scenarios[@]} -gt 1 ]]; then
   # Each scenario in a fresh set of namespaces.
   for s in "${scenarios[@]}"; do

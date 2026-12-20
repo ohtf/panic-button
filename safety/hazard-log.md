@@ -65,6 +65,7 @@ Where the evidence is:
 ### H01 Alarm not delivered to anyone
 
 - Multi-path delivery and re-flooding: P1 (delivery within 2, 5 or 8 s whenever a path exists) over random networks; S1 to S6 (multicast blocked, unicast only, VLANs bridged, relay, Wi-Fi isolation); `tests/netns/run.sh` with real binaries and real sockets.
+- Discovery and retries (2026-12-20): in the Linux `mdns` network test, two computers found each other and delivered an alarm with multicast and broadcast heartbeats blocked. A third with mDNS off stayed red. `tcp_retries_only_for_missing_receipts` checks the 2 s and 10 s retries separately for each peer. A busy TCP port still leaves peers trying the wrong port (PR-38 and PR-76).
 - Honest status: P8 (green only if an alarm would be delivered; red within 46 s of losing every path); S7; `core/status.rs` tests of every red and amber reason.
 - Agent running: watchdog task (Windows smoke test: registered, ignores a start while running) and systemd timer (Linux; install and removal checked in Ubuntu and Fedora containers). Quit asks first, says this computer will not get alarms, and lasts only until the next sign-in; IT can remove it (`ui.allow_quit = false`); colleagues see the computer as not connected. Test: `the_watchdog_respects_a_quit_until_a_normal_start`.
 - Multicast on the practice network: interfaces are joined practice network first, because a socket may join only 20 groups on Linux (fixed 2026-12-10; before, a computer with many container bridges could miss multicast on its Wi-Fi).

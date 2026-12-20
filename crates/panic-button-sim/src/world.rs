@@ -207,6 +207,23 @@ pub struct TraceEntry {
     pub ev: TraceEv,
 }
 
+/// A send before routing or simulated loss. Keep the destination and the
+/// envelope so tests can check what went out even when nothing arrives.
+#[derive(Debug)]
+pub struct Packet {
+    pub t: u64,
+    pub node: usize,
+    pub dest: Destination,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    Udp(UdpDest),
+    Tcp(SocketAddrV4),
+    Relay,
+}
+
 #[derive(Debug, Clone)]
 enum Ev {
     Deliver {
@@ -294,9 +311,9 @@ pub struct World {
     pub capture: bool,
     /// Decrypt and count every packet by type (slow; for analysis).
     pub classify_traffic: bool,
-    /// Record every send by these nodes: (t, node, description).
+    /// Record every send by these nodes.
     pub watch: Vec<usize>,
-    pub watched: Vec<(u64, usize, String)>,
+    pub watched: Vec<Packet>,
     /// Every datagram a node tried to send over `UDP_MAX` bytes (PR-09):
     /// (t, node, length, message type). Recorded whether or not the
     /// datagram is then delivered.
@@ -456,19 +473,21 @@ impl World {
     /// Injects raw bytes at a node as if received by UDP multicast from
     /// `from`.
     pub fn inject(&mut self, at: u64, node: usize, from: SocketAddrV4, bytes: Vec<u8>) {
-        let epoch = self.nodes[node].epoch;
-        self.push(
+        self.inject_input(
             at,
-            Ev::Deliver {
-                node,
-                epoch,
-                input: Input::Datagram {
-                    kind: UdpKind::Multicast,
-                    from,
-                    bytes,
-                },
+            node,
+            Input::Datagram {
+                kind: UdpKind::Multicast,
+                from,
+                bytes,
             },
         );
+    }
+
+    /// Schedules an input for the current instance of a node.
+    pub fn inject_input(&mut self, at: u64, node: usize, input: Input) {
+        let epoch = self.nodes[node].epoch;
+        self.push(at, Ev::Deliver { node, epoch, input });
     }
 
     /// Injects bytes to every node on a segment.
@@ -897,24 +916,21 @@ impl World {
         }
     }
 
-    fn apply_output(&mut self, node: usize, o: Output) {
+    fn record_send(&mut self, node: usize, dest: Destination, bytes: &[u8]) {
         if self.watch.contains(&node) {
-            let d = match &o {
-                Output::SendDatagram { dest, bytes } => {
-                    Some(format!("udp {dest:?} {}", self.classify(bytes)))
-                }
-                Output::SendStream { to, bytes } => {
-                    Some(format!("tcp {to} {}", self.classify(bytes)))
-                }
-                Output::SendRelay { bytes, .. } => Some(format!("relay {}", self.classify(bytes))),
-                _ => None,
-            };
-            if let Some(d) = d {
-                self.watched.push((self.now, node, d));
-            }
+            self.watched.push(Packet {
+                t: self.now,
+                node,
+                dest,
+                bytes: bytes.to_vec(),
+            });
         }
+    }
+
+    fn apply_output(&mut self, node: usize, o: Output) {
         match o {
             Output::SendDatagram { dest, bytes } => {
+                self.record_send(node, Destination::Udp(dest), &bytes);
                 if bytes.len() > panic_button::proto::limits::UDP_MAX {
                     let kind = self.classify(&bytes);
                     self.oversized_datagrams
@@ -991,6 +1007,7 @@ impl World {
                 }
             }
             Output::SendStream { to, bytes } => {
+                self.record_send(node, Destination::Tcp(to), &bytes);
                 self.count_type("tcp", &bytes);
                 self.first(node, &bytes, 250);
                 self.counters.packets += 1;
@@ -1019,6 +1036,7 @@ impl World {
                 }
             }
             Output::SendRelay { relay, bytes } => {
+                self.record_send(node, Destination::Relay, &bytes);
                 if self.capture {
                     self.captured.push((self.now, bytes.clone()));
                 }
