@@ -19,7 +19,9 @@ Build in this order. Each milestone ends with green CI and a short demo note in 
 - [x] **R6 - `panic-button-proto`**: all message types, deterministic CBOR, limits, golden vectors.
 - [x] **R7 - `panic-button-crypto`**: keys, certs, chain validation, seal and open, KeyShare, recovery kit, tokens.
 - [x] **R8 - Fuzz targets** for all decoders, plus `core_handle_datagram` (random bytes into an enrolled core by every transport).
-- [~] **R9 - M1 exit**: unit tests for every rule in `03-protocol.md` and `04-security.md`. All six fuzz targets ran clean for 10 minutes each by 2026-11-24. `s/check-deep --long --no-fuzz` passed on 2026-11-22. The [coverage table](rule-coverage.md) maps 120 rules to tests. The latest checks (2026-12-20) cover mDNS discovery, TCP retries, malformed packets, waiting for a sender's certificate and sync requests (PR-39, PR-44 to PR-46, PR-52, PR-74 and PR-75); on 2026-12-21, reuse of a freed TCP pool slot (PR-38). Still to do: the [remaining gaps](rule-coverage.md#what-is-left), including the wrong TCP port in heartbeats and join requests when the configured port is busy, and the three decisions in Q10.
+- [~] **R9 - M1 exit**: unit tests for every rule in `03-protocol.md` and `04-security.md`. All six fuzz targets ran clean for 10 minutes each by 2026-11-24. `s/check-deep --long --no-fuzz` passed on 2026-11-22. The [coverage table](rule-coverage.md) maps 120 rules to tests. See [remaining gaps](rule-coverage.md#what-is-left).
+  - 2026-12-20: checked mDNS discovery, TCP retries, malformed packets, waiting for a sender's certificate and sync requests (PR-39, PR-44 to PR-46, PR-52, PR-74 and PR-75).
+  - 2026-12-21: checked that a new peer receives its frame after one of 64 outbound TCP connections fails (PR-38).
 
 ### M2 Core and simulator
 

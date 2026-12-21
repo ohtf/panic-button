@@ -202,6 +202,18 @@ mod tests {
         assert_ne!(d.port(), 0);
     }
 
+    async fn listening_peers(count: usize) -> Vec<(SocketAddrV4, TcpListener)> {
+        let mut peers = Vec::with_capacity(count);
+        for _ in 0..count {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .await
+                .expect("bind");
+            let port = listener.local_addr().expect("addr").port();
+            peers.push((SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), listener));
+        }
+        peers
+    }
+
     /// PR-38: at most 64 outbound connections at once. A frame to a 65th
     /// peer is dropped without connecting, while peers already in the pool
     /// still get their frames.
@@ -209,15 +221,7 @@ mod tests {
     async fn outbound_connections_are_limited_to_64() {
         // Use the protocol limit here so a change to MAX_OUTBOUND fails the test.
         const LIMIT: usize = 64;
-
-        let mut peers = Vec::new();
-        for _ in 0..=LIMIT {
-            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-                .await
-                .expect("bind");
-            let port = listener.local_addr().expect("addr").port();
-            peers.push((SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), listener));
-        }
+        let mut peers = listening_peers(LIMIT + 1).await;
         let (extra, extra_listener) = peers.pop().expect("65th peer");
         let (tx, _rx) = mpsc::channel(8);
         let driver = TcpDriver::start(0, tx).await.expect("listen");
@@ -254,69 +258,50 @@ mod tests {
         assert!(extra_connection.is_err(), "the 65th peer was connected to");
     }
 
-    /// PR-38: a slot is freed when its connection ends, so a full pool
-    /// does not lock out new peers for good. Here one of the 64 pooled
-    /// peers refuses the connection; once that slot is freed, a 65th peer
-    /// gets a connection and its frame.
+    /// PR-38: after one of 64 connections fails, a new peer gets its frame.
     #[tokio::test]
-    async fn a_freed_slot_is_reused() {
-        const LIMIT: usize = 64;
-
-        // A loopback port with nothing listening refuses connections at once.
-        let refusing = {
-            let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-                .await
-                .expect("bind");
-            SocketAddrV4::new(Ipv4Addr::LOCALHOST, l.local_addr().expect("addr").port())
+    async fn a_failed_connect_frees_a_slot_for_a_new_peer() {
+        // Reserve the port without listening. No other test can take it.
+        let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+        socket.bind((Ipv4Addr::LOCALHOST, 0).into()).expect("bind");
+        let SocketAddr::V4(refusing) = socket.local_addr().expect("addr") else {
+            unreachable!("IPv4 socket")
         };
-        let mut listeners = Vec::new();
-        for _ in 0..LIMIT {
-            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-                .await
-                .expect("bind");
-            let port = listener.local_addr().expect("addr").port();
-            listeners.push((SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), listener));
-        }
-        let (extra, extra_listener) = listeners.pop().expect("65th peer");
-
+        let mut peers = listening_peers(MAX_OUTBOUND).await;
+        let (extra, listener) = peers.pop().expect("replacement peer");
         let (tx, _rx) = mpsc::channel(8);
         let driver = TcpDriver::start(0, tx).await.expect("listen");
+
+        // On this single-threaded runtime no connection task runs until we await.
         driver.send(refusing, vec![1]);
-        for (to, _) in &listeners {
+        for (to, _) in &peers {
             driver.send(*to, vec![1]);
         }
-        {
+        let failed = {
             let pool = driver.pool.lock().expect("pool");
-            assert_eq!(pool.len(), LIMIT, "the pool is full");
-        }
+            assert_eq!(pool.len(), MAX_OUTBOUND);
+            pool[&refusing].clone()
+        };
 
-        // The refused connection ends and gives up its slot.
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                if !driver.pool.lock().expect("pool").contains_key(&refusing) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the refused connection kept its slot");
+        tokio::time::timeout(Duration::from_secs(5), failed.closed())
+            .await
+            .expect("failed connection kept its queue open");
 
         driver.send(extra, vec![7]);
-        assert!(
-            driver.pool.lock().expect("pool").contains_key(&extra),
-            "the freed slot went to the new peer"
-        );
-        let (mut stream, _) = tokio::time::timeout(Duration::from_secs(5), extra_listener.accept())
-            .await
-            .expect("the new peer was not connected to")
-            .expect("accept");
-        let mut frame = [0; 5];
-        tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut frame))
-            .await
-            .expect("timed out reading the frame")
-            .expect("read frame");
-        assert_eq!(frame, [0, 0, 0, 1, 7]);
+        {
+            let pool = driver.pool.lock().expect("pool");
+            assert_eq!(pool.len(), MAX_OUTBOUND);
+            assert!(!pool.contains_key(&refusing));
+            assert!(pool.contains_key(&extra));
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut frame = [0; 5];
+            stream.read_exact(&mut frame).await.expect("read frame");
+            assert_eq!(frame, [0, 0, 0, 1, 7]);
+        })
+        .await
+        .expect("replacement peer did not receive its frame");
     }
 
     #[tokio::test]
