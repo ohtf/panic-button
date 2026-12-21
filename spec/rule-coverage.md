@@ -80,7 +80,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 |---|---|---|---|
 | PR-36 | UDP socket on the port, joins the multicast group on every interface, TTL 1, bind retried for 30 s | `tests/netns/run.sh` (real sockets, S1, S2); `net/mod.rs` `a_busy_udp_port_is_tried_again` (Linux) | Covered |
 | PR-37 | Broadcast to 255.255.255.255 and each directed broadcast address | `sim:` `s2_multicast_blocked_broadcast_allowed`; netns S2 | Covered |
-| PR-38 | TCP: length-prefixed frames, ephemeral port if busy, advertised in the heartbeat, 64 outbound connections | `net/tcp.rs` `frames_round_trip_over_loopback`, `a_busy_tcp_port_falls_back_to_another`, `outbound_connections_are_limited_to_64` | The listener falls back, but heartbeats still advertise the configured port. Reuse of a freed slot is untested |
+| PR-38 | TCP: length-prefixed frames, ephemeral port if busy, advertised in the heartbeat, 64 outbound connections | `net/tcp.rs` `frames_round_trip_over_loopback`, `a_busy_tcp_port_falls_back_to_another`, `outbound_connections_are_limited_to_64`, `a_freed_slot_is_reused` | The listener falls back, but heartbeats still advertise the configured port. A freed slot is reused (checked 2026-12-21) |
 | PR-39 | mDNS discovery | `tests/netns/run.sh mdns` | Two agents find each other and deliver an alarm with group heartbeats blocked. A third with mDNS off stays red. The test does not inspect individual TXT fields |
 | PR-40 | Seed peers get unicast heartbeats and TCP | `sim:` `s3_unicast_only_with_seed_peer`; `gui:` (three copies on loopback by seed peers) | Covered |
 | PR-41 | Path classes: `lan_group`, `unicast_only`, `relay_only`, indirect | `core/peers.rs` `classes`; `net/udp.rs` `classification` | Covered |
@@ -200,4 +200,4 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
 
-Still to check: PR-38 and PR-76 (fallback TCP port), SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step) and SE-34 (grace end).
+Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step) and SE-34 (grace end).
