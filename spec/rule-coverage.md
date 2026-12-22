@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-21.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-22.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -186,7 +186,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | ID | Rule | Tests | Status |
 |---|---|---|---|
 | SE-33 | Revocation flooded; new epoch shared with every valid device; revoked devices rejected and cannot read | `sim:` `s14_revoke_laptop_during_open_alarm`; `prop:` `p6_revocation`; P6 | Covered |
-| SE-34 | The previous epoch accepted for `EPOCH_GRACE`, from unrevoked signers only | `sim:` `s14_revoke_laptop_during_open_alarm` | Unrevoked-only covered; the grace period's end is not tested |
+| SE-34 | The previous epoch accepted for `EPOCH_GRACE`, from unrevoked signers only | `sim:` `s14_revoke_laptop_during_open_alarm`, `copies_in_the_previous_epoch_stop_after_the_grace_period` | Unrevoked-only covered, and senders stop sealing copies in the previous epoch when the grace period ends. Receivers have no such limit (found 2026-12-22): they still accept the previous epoch from unrevoked signers after `EPOCH_GRACE` |
 | SE-35 | Concurrent rotations: the key with the higher BLAKE3 hash wins | `sim:` `s16_concurrent_rotations_converge` | Covered |
 | SE-36 | Windows: keys encrypted with DPAPI in machine scope | `store/tests.rs` `secrets_are_encrypted_on_windows`, `unencrypted_keys_from_older_versions_load_and_are_encrypted`, `keys_encrypted_on_windows_are_refused_elsewhere`, `store_matches_persisted_state_apply` | Covered (Windows runner) |
 | SE-37 | Linux, macOS, headless: an owner-only file | `store/tests.rs` `the_database_file_is_owner_only` | Covered. Keychain and Secret Service are not built |
@@ -198,6 +198,6 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 ## What is left
 
-Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service. The app's token default (SE-19) is shorter than the spec's.
+Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers. The app's token default (SE-19) is shorter than the spec's.
 
-Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-05 (each event audited), SE-18, SE-25, SE-32 (agent step) and SE-34 (grace end).
+Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-05 (each event audited), SE-18, SE-25 and SE-32 (agent step).

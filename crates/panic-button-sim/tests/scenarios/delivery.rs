@@ -3,10 +3,12 @@
 
 //! Check individual sends, including the ones lost in transit (R9, H01).
 
+use std::collections::BTreeSet;
 use std::net::SocketAddrV4;
 
 use panic_button::core::Input;
-use panic_button::core::io::{DropReason, UdpDest};
+use panic_button::core::io::{DropReason, UdpDest, UserAction};
+use panic_button::core::time::EPOCH_GRACE;
 use panic_button::crypto::{open, verify_signed};
 use panic_button::proto::{
     AlarmKind, AlarmRaised, Cbor, CertAnnounce, Envelope, MsgId, Payload, Source, SyncRequest, want,
@@ -212,5 +214,60 @@ fn relay_sync_replies_and_reverse_requests_follow_the_address_and_digest() {
         }
         assert_eq!(replies, expected_replies, "request {id}");
         assert_eq!(back, expected_back, "request {id}");
+    }
+}
+
+/// SE-34: after a rotation, an alarm is also sealed in the previous epoch for
+/// a valid peer that still advertises it, but only until `EPOCH_GRACE` ends.
+#[test]
+fn copies_in_the_previous_epoch_stop_after_the_grace_period() {
+    for (age, expected) in [(EPOCH_GRACE, vec![0, 1]), (EPOCH_GRACE + 1, vec![1])] {
+        let mut w = World::new(WorldSpec::flat(4, 51));
+        w.run_until(WARMUP);
+        // Node 3 misses the rotation but its last heartbeat is still fresh.
+        w.at(w.now, WorldEvent::Crash(3));
+        w.run_for(0);
+        let revoked = w.device_id(2);
+        w.act_now(
+            0,
+            UserAction::Revoke {
+                device: revoked,
+                cascade: false,
+                reason: "Left".into(),
+            },
+        );
+        w.run_for(1_000);
+        // Measure from when the sender adopted the key, not when the
+        // admin rotated it. Only advance the sender's wall clock.
+        let adopted = w
+            .persisted(1)
+            .group_keys
+            .iter()
+            .find(|k| k.epoch == 1)
+            .expect("node 1 received the new key")
+            .at;
+        let offset = i64::try_from(adopted + age - w.wall_of(1)).expect("offset");
+        w.at(w.now, WorldEvent::ClockJump { node: 1, offset });
+        w.run_for(0);
+        w.watch = vec![1];
+        let id = w.raise_now(1).expect("raised");
+        let mut epochs = BTreeSet::new();
+        for p in &w.watched {
+            let Envelope::Sealed(env) = Envelope::from_cbor(&p.bytes).expect("envelope") else {
+                continue;
+            };
+            let key = w
+                .persisted(1)
+                .group_keys
+                .iter()
+                .find(|k| k.epoch == env.epoch)
+                .expect("sender holds the advertised key");
+            let signed = open(&key.key, &env).expect("open");
+            let body = verify_signed(&signed, false).expect("signature");
+            if matches!(body.payload, Payload::AlarmRaised(a) if a.alarm_id == id) {
+                epochs.insert(env.epoch);
+            }
+        }
+        assert_eq!(epochs, expected.into_iter().collect(), "key age {age} ms");
     }
 }
