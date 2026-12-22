@@ -131,7 +131,8 @@ impl Ctx {
 
 /// TLS settings: the system roots plus `ca_pem` if given. A CA file that
 /// cannot be read is logged and skipped rather than disabling the relay.
-pub fn tls_config(ca_pem: Option<&Path>) -> Arc<rustls::ClientConfig> {
+/// Returns an error if the provider cannot support the default TLS versions.
+pub fn tls_config(ca_pem: Option<&Path>) -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
     use rustls_pki_types::CertificateDer;
     use rustls_pki_types::pem::PemObject;
     let mut roots = rustls::RootCertStore::empty();
@@ -164,17 +165,15 @@ pub fn tls_config(ca_pem: Option<&Path>) -> Arc<rustls::ClientConfig> {
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map(|b| b.with_root_certificates(roots).with_no_client_auth())
-        .unwrap_or_else(|e| {
-            // The ring provider supports the default versions; this is
-            // unreachable in practice.
-            tracing::error!("TLS configuration: {e}");
-            rustls::ClientConfig::builder()
-                .with_root_certificates(rustls::RootCertStore::empty())
-                .with_no_client_auth()
-        });
-    Arc::new(cfg)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(Arc::new(cfg))
+}
+
+#[test]
+fn relay_tls_supports_the_default_protocol_versions() {
+    tls_config(None).expect("the configured provider supports rustls defaults");
 }
 
 impl RelayClients {
@@ -188,7 +187,14 @@ impl RelayClients {
         if urls.is_empty() {
             return RelayClients { senders };
         }
-        let tls = tls_config(ca_pem);
+        let tls = match tls_config(ca_pem) {
+            Ok(tls) => tls,
+            Err(e) => {
+                // Keep direct LAN delivery running if TLS cannot start.
+                tracing::error!("Relay connections disabled: TLS configuration failed: {e}");
+                return RelayClients { senders };
+            }
+        };
         let force_long_poll =
             std::env::var("PANIC_BUTTON_RELAY_TRANSPORT").is_ok_and(|v| v == "long-poll");
         for (i, url) in urls.iter().enumerate() {
