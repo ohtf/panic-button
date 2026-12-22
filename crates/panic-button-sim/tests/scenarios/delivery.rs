@@ -3,15 +3,15 @@
 
 //! Check individual sends, including the ones lost in transit (R9, H01).
 
+use std::collections::BTreeSet;
 use std::net::SocketAddrV4;
 
 use panic_button::core::Input;
 use panic_button::core::io::{DropReason, UdpDest, UserAction};
-use panic_button::core::time::{EPOCH_GRACE, MINUTE};
+use panic_button::core::time::EPOCH_GRACE;
 use panic_button::crypto::{open, verify_signed};
 use panic_button::proto::{
-    AlarmKind, AlarmRaised, AudioStatus, Cbor, CertAnnounce, Envelope, Heartbeat, MsgId, Payload,
-    Platform, SessionState, Source, StatusLevel, SyncRequest, want,
+    AlarmKind, AlarmRaised, Cbor, CertAnnounce, Envelope, MsgId, Payload, Source, SyncRequest, want,
 };
 use panic_button_sim::world::{Destination, PORT, World, WorldEvent, WorldSpec};
 
@@ -221,13 +221,10 @@ fn relay_sync_replies_and_reverse_requests_follow_the_address_and_digest() {
 /// a valid peer that still advertises it, but only until `EPOCH_GRACE` ends.
 #[test]
 fn copies_in_the_previous_epoch_stop_after_the_grace_period() {
-    for (since_rotation, expect_old) in
-        [(EPOCH_GRACE - MINUTE, true), (EPOCH_GRACE + MINUTE, false)]
-    {
+    for (age, expected) in [(EPOCH_GRACE, vec![0, 1]), (EPOCH_GRACE + 1, vec![1])] {
         let mut w = World::new(WorldSpec::flat(4, 51));
         w.run_until(WARMUP);
-        // Node 3 misses the rotation. Its heartbeat is injected below, so
-        // that it never answers and never gets the new key.
+        // Node 3 misses the rotation but its last heartbeat is still fresh.
         w.at(w.now, WorldEvent::Crash(3));
         w.run_for(0);
         let revoked = w.device_id(2);
@@ -239,62 +236,38 @@ fn copies_in_the_previous_epoch_stop_after_the_grace_period() {
                 reason: "Left".into(),
             },
         );
-        w.run_for(20_000);
-        assert_eq!(w.core(1).and_then(|c| c.current_epoch()), Some(1));
-        let heartbeat = forged::sealed(
-            &w,
-            3,
-            0x5b,
-            Payload::Heartbeat(Heartbeat {
-                label: "N3".into(),
-                room: "Room 3".into(),
-                user_display: String::new(),
-                app_version: "0".into(),
-                proto_version: 1,
-                platform: Platform::Other(0),
-                tcp_port: PORT,
-                addrs: vec![],
-                capabilities: 0,
-                audio: AudioStatus::default(),
-                session: SessionState::Active,
-                status: StatusLevel::Green,
-                cert_serial: Default::default(),
-                epoch: 0,
-                alarm_digest: [0; 16],
-                state_digest: [0; 16],
-                near_miss_24h: 0,
-                uptime_s: 0,
-            }),
-        );
-        // Heard within the grace period in both cases: the peer is still
-        // reachable when the clock moves on.
-        w.inject(w.now, 1, attacker(), heartbeat);
-        w.run_for(0);
-        let offset = i64::try_from(since_rotation).expect("offset");
-        for node in 0..2 {
-            w.at(w.now, WorldEvent::ClockJump { node, offset });
-        }
+        w.run_for(1_000);
+        // Measure from when the sender adopted the key, not when the
+        // admin rotated it. Only advance the sender's wall clock.
+        let adopted = w
+            .persisted(1)
+            .group_keys
+            .iter()
+            .find(|k| k.epoch == 1)
+            .expect("node 1 received the new key")
+            .at;
+        let offset = i64::try_from(adopted + age - w.wall_of(1)).expect("offset");
+        w.at(w.now, WorldEvent::ClockJump { node: 1, offset });
         w.run_for(0);
         w.watch = vec![1];
-        w.raise_now(1).expect("raised");
-        w.run_for(1_000);
-        // Count what node 1 sends that the old key opens as an alarm, and
-        // the rest, which is sealed in the new epoch or not sealed at all.
-        let old_key = &w.practices[0].group_key;
-        let (mut old, mut new) = (0, 0);
+        let id = w.raise_now(1).expect("raised");
+        let mut epochs = BTreeSet::new();
         for p in &w.watched {
-            let Ok(Envelope::Sealed(env)) = Envelope::from_cbor(&p.bytes) else {
+            let Envelope::Sealed(env) = Envelope::from_cbor(&p.bytes).expect("envelope") else {
                 continue;
             };
-            match open(old_key, &env) {
-                Ok(signed) => {
-                    let body = verify_signed(&signed, false).expect("signature");
-                    old += usize::from(matches!(body.payload, Payload::AlarmRaised(_)));
-                }
-                Err(_) => new += 1,
+            let key = w
+                .persisted(1)
+                .group_keys
+                .iter()
+                .find(|k| k.epoch == env.epoch)
+                .expect("sender holds the advertised key");
+            let signed = open(&key.key, &env).expect("open");
+            let body = verify_signed(&signed, false).expect("signature");
+            if matches!(body.payload, Payload::AlarmRaised(a) if a.alarm_id == id) {
+                epochs.insert(env.epoch);
             }
         }
-        assert!(new > 0, "the alarm goes out in the new epoch");
-        assert_eq!(old > 0, expect_old, "{since_rotation} ms after rotation");
+        assert_eq!(epochs, expected.into_iter().collect(), "key age {age} ms");
     }
 }
