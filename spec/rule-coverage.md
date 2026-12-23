@@ -142,7 +142,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | SE-02 | Outsiders cannot forge: signatures and cert validation | `prop:` `p2_p11_attacks` (forgeries by a non-member holding the group key); P2 | Covered |
 | SE-03 | Replays never re-alert | `sim:` `s11_replays_never_re_alert`; P3 | Covered |
 | SE-04 | Neighbouring practices are kept apart: practice id, root key, tag | `sim:` `s10_two_practices_on_one_segment`; `tests/certs.rs` `rule2_practice_id_must_match` | Covered |
-| SE-05 | Insiders: every action signed and audited on every device; only the originator cancels | `store/tests.rs` `batches_survive_reopen` (audit kept); `agent/views.rs` `audit_csv_quotes_and_dates`; `sim:` `alarms_and_responses_are_audited_on_every_other_device`, `admin_actions_are_audited_with_the_admin_who_took_them`, `local_events_are_audited_on_their_own_device`, `a_recovered_admin_cert_makes_a_member_an_admin`; PR-23 | Covered for what is built. Not built (found 2026-12-23): a device does not audit its own receipt, seen, responding, resolved or cancelled; an admin's device does not audit the practice settings it publishes; new members and admins are audited only on the device that issued the certificate (or installed its own by recovery), not on the others; setting up a practice and joining with a code are not audited on the new device |
+| SE-05 | Insiders: every action signed and audited on every device; only the originator cancels | `store/tests.rs` `batches_survive_reopen`; `agent/views.rs` `audit_csv_quotes_and_dates`; `sim:` `alarms_and_responses_are_audited_on_every_other_device`, `admin_actions_are_audited_with_the_admin_who_took_them`, `local_events_are_audited_on_their_own_device`, `clock_skew_is_audited_once_per_peer_and_once_per_alarm`, `join_by_approval_on_the_lan`, `a_recovered_admin_cert_makes_a_member_an_admin`; PR-23 | Partial. The simulator checks the events the core emits. See [audit gaps](#se-05-audit-gaps). |
 | SE-06 | Stolen laptop: revoke, which rotates the key; the relay drops it | `sim:` `s14_revoke_laptop_during_open_alarm`; `prop:` `p6_revocation`; `relay/state/tests.rs` `admin_revocation_closes_and_refuses_the_device` | Covered |
 | SE-07 | Compromised admin: cascade revocation, recovery from the root | `tests/certs.rs` `cascade_revocation_removes_descendants`; `sim:` `a_recovered_admin_cert_makes_a_member_an_admin` | Covered |
 | SE-08 | The relay never holds group keys | `tests/boundaries.rs` `modules_keep_their_boundaries` (the relay uses `proto` and `crypto` only) | Covered by structure |
@@ -198,6 +198,15 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 ## What is left
 
-Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers, SE-05 auditing a device's own responses and settings changes, others' new certificates, and setup or joining with a code. The app's token default (SE-19) is shorter than the spec's.
+Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers. The app's token default (SE-19) is shorter than the spec's.
 
 Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-18, SE-25 and SE-32 (agent step).
+
+### SE-05 audit gaps
+
+The review on 2026-12-23 found these gaps in local logs (FR-LOG-001, H06):
+
+- The acting device omits its own receipts, Seen, Coming, resolutions and cancellations.
+- An admin's device omits the practice settings it publishes.
+- Other devices do not record new member or admin certificates they learn from announcements. The issuer records the certificate, as does a device recovering its own admin access.
+- A computer does not record its enrolment when it sets up a practice or joins with a code.
