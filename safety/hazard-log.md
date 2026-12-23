@@ -96,7 +96,8 @@ Where the evidence is:
 ### H06 Malicious false alarm by an insider
 
 - Built: every message signed by its device; audit log on every device with CSV export; a member's practice settings and revocations are ignored (`a_members_practice_settings_and_revocations_are_ignored`); removal from the Admin tab (GUI run-through).
-- Not yet shown: that every kind of event is audited (SE-05 in `rule-coverage.md`).
+- The [SE-05 simulator tests](../spec/rule-coverage.md#threat-controls) check the device IDs in audit events for received alarms, responses, settings changes and removals. They also check enrolment by approval, promotion and admin recovery.
+- An export from the acting computer can omit its own alarm responses and the practice settings it published. If no other computer received the change, there may be no audit entry anywhere. See [SE-05 audit gaps](../spec/rule-coverage.md#se-05-audit-gaps).
 
 ### H07 Aggressor alerted by activation
 

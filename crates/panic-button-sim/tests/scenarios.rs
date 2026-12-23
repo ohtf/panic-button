@@ -9,12 +9,14 @@
 use std::net::{Ipv4Addr, SocketAddrV4};
 
 use panic_button::core::io::{
-    AlarmPhase, LocalAck, SenderPhase, StatusReason, UiEvent, UserAction,
+    AlarmPhase, AuditEvent, LocalAck, SenderPhase, StatusReason, UiEvent, UserAction,
 };
 use panic_button::core::time::MINUTE;
-use panic_button::proto::{AudioStatus, MsgId, StatusLevel};
+use panic_button::proto::{AudioStatus, MsgId, Role, StatusLevel};
 use panic_button_sim::*;
 
+#[path = "scenarios/audit.rs"]
+mod audit;
 #[path = "scenarios/delivery.rs"]
 mod delivery;
 
@@ -806,6 +808,7 @@ fn join_by_approval_on_the_lan() {
     assert!(approved(&w, 4).is_none());
     // Approval alone does not enrol: the user confirms first.
     assert!(!w.core(3).expect("core").is_enrolled());
+    assert!(!audit::entries(&w, 3).any(|e| matches!(e, AuditEvent::Enrolled { .. })));
     w.act_now(3, UserAction::ConfirmJoin);
     w.run_for(30_000);
     assert!(w.core(3).expect("core").is_enrolled());
@@ -818,6 +821,25 @@ fn join_by_approval_on_the_lan() {
     assert!(!w.core(4).expect("core").is_enrolled());
     assert!(!w.core(5).expect("core").is_enrolled());
     assert_status(&w, 0..4, StatusLevel::Green);
+
+    // SE-05: only the approved computer gets a certificate and enrols.
+    let enrolled = AuditEvent::Enrolled {
+        practice_name: "Practice 0".into(),
+    };
+    audit::assert_audited_once(&w, 3, &enrolled);
+    let issued: Vec<_> = audit::entries(&w, 0)
+        .filter(|e| matches!(e, AuditEvent::CertAdded { .. }))
+        .collect();
+    assert_eq!(
+        issued,
+        [&AuditEvent::CertAdded {
+            device: w.device_id(3),
+            role: Role::Member,
+        }]
+    );
+    for node in [4, 5] {
+        assert!(!audit::entries(&w, node).any(|e| matches!(e, AuditEvent::Enrolled { .. })));
+    }
 
     // The new device's alarms reach everyone, and it receives theirs.
     let t0 = w.now;
@@ -1090,7 +1112,7 @@ fn other_envelope_versions_are_dropped_and_counted() {
 #[test]
 fn a_recovered_admin_cert_makes_a_member_an_admin() {
     use panic_button::crypto::issue_cert;
-    use panic_button::proto::{Cbor, CertBody, CertSerial, Role, cert::CERT_VERSION};
+    use panic_button::proto::{Cbor, CertBody, CertSerial, cert::CERT_VERSION};
     let mut w = World::new(WorldSpec::flat(4, 35));
     w.run_until(WARMUP);
     let me = w.device_id(3);
@@ -1129,6 +1151,12 @@ fn a_recovered_admin_cert_makes_a_member_an_admin() {
             "node {i} sees node 3 as an admin"
         );
     }
+    // SE-05: the recovered device audits its new certificate.
+    let added = AuditEvent::CertAdded {
+        device: me,
+        role: Role::Admin,
+    };
+    audit::assert_audited_once(&w, 3, &added);
 }
 
 /// Messages for the rule tests below: signed with a real member's keys, as
