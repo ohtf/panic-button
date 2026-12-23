@@ -15,6 +15,8 @@ use panic_button::core::time::MINUTE;
 use panic_button::proto::{AudioStatus, MsgId, StatusLevel};
 use panic_button_sim::*;
 
+#[path = "scenarios/audit.rs"]
+mod audit;
 #[path = "scenarios/delivery.rs"]
 mod delivery;
 
@@ -1129,6 +1131,12 @@ fn a_recovered_admin_cert_makes_a_member_an_admin() {
             "node {i} sees node 3 as an admin"
         );
     }
+    // SE-05: the recovered device audits its new certificate.
+    let added = panic_button::core::io::AuditEvent::CertAdded {
+        device: me,
+        role: Role::Admin,
+    };
+    audit::assert_audited_once(&w, 3, &added);
 }
 
 /// Messages for the rule tests below: signed with a real member's keys, as
