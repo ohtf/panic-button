@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-23.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-24.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -165,7 +165,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 | ID | Rule | Tests | Status |
 |---|---|---|---|
-| SE-18 | Devices listed by the token that enrolled them | `gui:` (shown, not checked) | Not tested |
+| SE-18 | Devices listed by the token that enrolled them | `agent/views.rs` `devices_are_listed_by_the_token_that_enrolled_them`; `gui:` (shown, not checked) | Partial. Covered for members, in the device list and the token list. The device list loses the token when a device is made an admin (found 2026-12-24): it shows the token of the admin certificate, which has none. The token list still names the device |
 | SE-19 | Tokens short-lived, 30 days by default | none | The CLI's default is 30 days, the app's 7; not tested |
 | SE-20 | MSI token properties kept out of install logs | `msi:` "token kept out of the MSI log" | Covered (Windows runner) |
 | SE-21 | Flow A: practice id, root, epoch 0 key, admin cert for this device | `agent/setup.rs` `practice_then_token`; `gui:` | Covered |
@@ -198,9 +198,9 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 ## What is left
 
-Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers. The app's token default (SE-19) is shorter than the spec's.
+Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers, SE-18 the token of a device made an admin in the device list. The app's token default (SE-19) is shorter than the spec's.
 
-Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-18, SE-25 and SE-32 (agent step).
+Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-25 and SE-32 (agent step).
 
 ### SE-05 audit gaps
 

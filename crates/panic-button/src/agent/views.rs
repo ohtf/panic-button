@@ -507,4 +507,116 @@ mod tests {
         let v = practice_settings(&Default::default(), 0);
         assert!(v["hold_ms"].is_null());
     }
+
+    /// SE-18, FR-ENR-007: the admin's device list names the token that
+    /// enrolled each device, and the token list names the devices each token
+    /// enrolled, so an admin can review them if a token leaks.
+    #[test]
+    fn devices_are_listed_by_the_token_that_enrolled_them() {
+        use crate::core::bootstrap::{enrol_with_token_state, new_device_keys, new_practice};
+        use crate::core::rng::CoreRng;
+        use crate::core::{Identity, Input};
+        use crate::crypto::token::{TokenRequest, create_token};
+        use crate::proto::{Cbor, CertSerial, TokenId};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        const T0: u64 = 1_763_100_000_000;
+        const DAY: u64 = 24 * 60 * 60 * 1000;
+
+        let mut rng = CoreRng::from_seed([18; 32]);
+        let admin = new_device_keys(&mut rng);
+        let mut state = new_practice(&mut rng, &admin, "Test Surgery", "Reception", T0).state;
+        let practice = state.practice.clone().expect("practice");
+        let issuer_chain = state.certs.clone();
+
+        // Two tokens enrol devices and a third is never used.
+        let mut expected_devices = BTreeMap::from([(admin.device_id().to_hex(), None)]);
+        let mut expected_tokens = BTreeMap::new();
+        for (id, token_label, computers) in [
+            (1, "IT rollout", &["Room 1", "Room 2"][..]),
+            (2, "Branch", &["Branch desk"][..]),
+            (3, "Spare", &[][..]),
+        ] {
+            let token_id = TokenId([id; 16]);
+            let (token, enroller_cert) = create_token(
+                &admin,
+                rng.bytes(),
+                &state.group_keys[0].key,
+                TokenRequest {
+                    practice_id: practice.practice_id,
+                    practice_name: practice.name.clone(),
+                    root_pub: practice.root_pub,
+                    label: token_label.into(),
+                    token_id,
+                    enroller_serial: CertSerial(rng.bytes()),
+                    issued_at: T0,
+                    expires_at: T0 + 30 * DAY,
+                    epoch: 0,
+                    relay_urls: vec![],
+                    seed_peers: vec![],
+                    network: Default::default(),
+                    issuer_chain: issuer_chain.clone(),
+                },
+            )
+            .expect("token");
+            state.certs.push(enroller_cert.to_cbor());
+            let mut enrolled = BTreeSet::new();
+            for label in computers {
+                let keys = new_device_keys(&mut rng);
+                let joined = enrol_with_token_state(&mut rng, &keys, &token, label, T0 + DAY)
+                    .expect("enrols");
+                state
+                    .certs
+                    .push(joined.certs.last().expect("own cert").clone());
+                let device = keys.device_id().to_hex();
+                expected_devices.insert(device.clone(), Some(token_id.to_hex()));
+                enrolled.insert((device, (*label).to_owned()));
+            }
+            expected_tokens.insert(token_id.to_hex(), (token_label.to_owned(), enrolled));
+        }
+
+        let now = Mono::ZERO;
+        // After the tokens expire: the devices stay members, so the admin
+        // must still be able to tell which token each one used.
+        let wall = T0 + 31 * DAY;
+        let mut core = Core::new(
+            Identity { keys: admin },
+            state,
+            Default::default(),
+            [19; 32],
+        );
+        core.handle(now, wall, Input::Tick);
+
+        let text = |v: &Value| v.as_str().expect("text").to_owned();
+        let devices = devices(&core, now, wall);
+        let rows = devices.as_array().expect("devices");
+        assert_eq!(rows.len(), expected_devices.len());
+        let listed: BTreeMap<_, _> = rows
+            .iter()
+            .map(|d| {
+                (
+                    text(&d["device"]),
+                    d["token_id"].as_str().map(str::to_owned),
+                )
+            })
+            .collect();
+        assert_eq!(listed, expected_devices);
+
+        let tokens = tokens(&core, wall);
+        let rows = tokens.as_array().expect("tokens");
+        assert_eq!(rows.len(), expected_tokens.len());
+        let listed: BTreeMap<_, _> = rows
+            .iter()
+            .map(|t| {
+                let enrolled = t["enrolled"].as_array().expect("enrolled");
+                let devices: BTreeSet<_> = enrolled
+                    .iter()
+                    .map(|d| (text(&d["device"]), text(&d["label"])))
+                    .collect();
+                assert_eq!(devices.len(), enrolled.len(), "a device is listed once");
+                (text(&t["token_id"]), (text(&t["label"]), devices))
+            })
+            .collect();
+        assert_eq!(listed, expected_tokens);
+    }
 }
