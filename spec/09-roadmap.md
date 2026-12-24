@@ -22,7 +22,7 @@ Build in this order. Each milestone ends with green CI and a short demo note in 
 - [~] **R9 - M1 exit**: unit tests for every rule in `03-protocol.md` and `04-security.md`. All six fuzz targets ran clean for 10 minutes each by 2026-11-24. `s/check-deep --long --no-fuzz` passed on 2026-11-22. The [coverage table](rule-coverage.md) maps 120 rules to tests. See [remaining gaps](rule-coverage.md#what-is-left).
   - 2026-12-20: checked mDNS discovery, TCP retries, malformed packets, waiting for a sender's certificate and sync requests (PR-39, PR-44 to PR-46, PR-52, PR-74 and PR-75).
   - 2026-12-21: checked that a new peer receives its frame after one of 64 outbound TCP connections fails (PR-38).
-  - 2026-12-24: checked that the admin's device and token lists show which token enrolled each device (SE-18).
+  - 2026-12-24: kept the enrolment code visible after promotion and clarified which computers lose access when a code leaks (SE-17, SE-18).
 
 ### M2 Core and simulator
 

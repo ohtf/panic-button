@@ -131,7 +131,8 @@ Where the evidence is:
 
 ### H13 Lost or stolen device keeps access
 
-- Built: revocation and key rotation (P6, S14, S16); the relay drops revoked devices (`admin_revocation_closes_and_refuses_the_device`); keys encrypted with DPAPI on Windows (store tests on the Windows runner); "Compromised" removal of an admin computer and "Leaked" revocation of an enrolment code, which also remove what they added (built 2026-12-10).
+- Built: revocation and key rotation (P6, S14, S16); the relay drops revoked devices (`admin_revocation_closes_and_refuses_the_device`); keys encrypted with DPAPI on Windows (store tests on the Windows runner); cascading revocation for a compromised admin computer or a leaked code.
+- A promoted computer keeps independent admin access when its code is revoked as leaked. The confirmation warns admins to remove unknown computers separately. The [SE-17 and SE-18 tests](../spec/rule-coverage.md) check this distinction and the code shown after promotion.
 - Not built: keychain and Secret Service storage on macOS and Linux (the database file is owner-only).
 
 ### H14 Update breaks interoperability
@@ -166,7 +167,7 @@ Found since the initial draft; not yet rated:
 - **H01, cause: a person quits Panic Button.** Quit moved into Settings, where any user can reach it, on 2026-11-21 (staff and developers needed a way to stop it). Controls as listed under H01. Consider whether the practice profile should hide it by default.
 - **H01, cause: too many network interfaces for multicast.** Fixed 2026-12-10; listed in case other operating systems have lower limits.
 - **H01, cause: keys unreadable after downgrading on Windows.** Since DPAPI (2026-11-21), v0.2.1 and older cannot read the keys and shows red. Downgrading needs the computer enrolled again (ADR 0017).
-- **H13: a leaked enrolment code.** Anyone with it can add a computer until it expires. Controls: codes expire (7 days by default in the app, 30 on the command line; Q10), the code list shows who joined with each, and "Leaked" removes them.
+- **H13: a leaked enrolment code.** Anyone with it can add a computer until it expires. Controls: codes expire (7 days by default in the app, 30 on the command line; Q10), the code list shows who joined with each, and "Leaked" revokes access through the code. Remove unknown admin computers separately.
 
 ## Open actions
 

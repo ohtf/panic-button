@@ -439,18 +439,17 @@ enrolment codes, and test alarms with their reports.
               {#if t.revoked || t.expired}
                 <span></span>
               {:else if revokingToken === t.token_id}
-                <span>Stop this code working? Computers it already added stay.</span>
-                <button class="btn danger" onclick={() => revokeToken(t)}>Revoke</button>
-                {#if t.enrolled.length}
-                  <button
-                    class="btn danger"
-                    title="If someone who should not have it may have used the code: the computers it added are removed too, and need adding again"
-                    onclick={() => revokeToken(t, true)}
-                    >Leaked: also remove the {t.enrolled.length === 1 ? "computer" : `${t.enrolled.length} computers`} it
-                    added</button
-                  >
-                {/if}
-                <button class="btn" onclick={() => (revokingToken = null)}>Keep</button>
+                <div class="code-actions">
+                  <span>Stop this code working? Computers it already added stay.</span>
+                  <button class="btn danger" onclick={() => revokeToken(t)}>Revoke</button>
+                  {#if t.enrolled.length}
+                    <button class="btn danger" onclick={() => revokeToken(t, true)}
+                      >Leaked: remove access through this code</button
+                    >
+                    <span>Admin access stays. Remove any unknown admin computers separately.</span>
+                  {/if}
+                  <button class="btn" onclick={() => (revokingToken = null)}>Keep</button>
+                </div>
               {:else}
                 <button class="btn" onclick={() => (revokingToken = t.token_id)}>Revoke...</button>
               {/if}
@@ -460,8 +459,8 @@ enrolment codes, and test alarms with their reports.
       </tbody>
     </table>
     <p class="muted small">
-      Revoking a code stops new computers joining with it. Computers that already joined stay; remove any you do not
-      recognise above.
+      The list includes former members. Revoke stops new computers joining. Leaked also disconnects computers that rely
+      on the code. Add trusted computers back with a new code.
     </p>
   {/if}
 </section>
@@ -709,7 +708,15 @@ enrolment codes, and test alarms with their reports.
 
   td.right {
     text-align: right;
-    white-space: nowrap;
+  }
+
+  .code-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    max-width: 26rem;
+    margin-left: auto;
   }
 
   td.right .btn {

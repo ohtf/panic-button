@@ -85,7 +85,8 @@ pub enum CtlCommand {
     /// Enrolment tokens and the devices each enrolled.
     Tokens,
     /// Revoke an enrolment token (admin). Devices it already enrolled stay,
-    /// unless `--leaked`, which removes them too.
+    /// unless `--leaked` revokes access through this token. Independent
+    /// admin access stays. Remove unknown devices separately.
     TokenRevoke {
         token_id: String,
         #[arg(long)]

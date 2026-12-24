@@ -159,13 +159,13 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | SE-14 | 4. Not expired, with 24 h tolerance | `tests/certs.rs` `rule4_expiry_with_tolerance` | Covered |
 | SE-15 | 5. Not revoked, nor any issuer by cascade | `tests/certs.rs` `rule5_revoked_leaf_is_invalid`, `cascade_revocation_removes_descendants` | Covered |
 | SE-16 | Non-cascading revocation keeps issued certs; issuers judged at the child's `issued_at`; a revocation covers every cert of the device | `tests/certs.rs` `non_cascade_revocation_keeps_issued_certs`, `members_enrolled_by_an_expired_token_stay_valid`, `revoked_device_cannot_return_with_new_cert`, `validity_is_order_independent`, `serial_conflict_is_rejected` | Covered |
-| SE-17 | The admin UI explains "Remove" and "compromised" | `tests/certs.rs` `cascade_revocation_removes_descendants`, `non_cascade_revocation_keeps_issued_certs` (the two kinds) | Built 2026-12-10: Remove, or for an admin computer "Compromised: remove it and every computer it added"; for codes, Revoke or "Leaked: also remove the computers it added" (also `panic-button token revoke --leaked`). The buttons are not in the GUI run-through |
+| SE-17 | The admin UI explains "Remove" and "compromised" | `tests/certs.rs` `cascade_revocation_removes_descendants`, `non_cascade_revocation_keeps_issued_certs`; `agent/views.rs` `revoking_a_leaked_code_preserves_independent_admin_access`; `gui:` | The run-through checks both choices for a code, the warning about admin access and ordinary revocation. It does not check the compromised admin button |
 
 ### Tokens and enrolment
 
 | ID | Rule | Tests | Status |
 |---|---|---|---|
-| SE-18 | Devices listed by the token that enrolled them | `agent/views.rs` `devices_are_listed_by_the_token_that_enrolled_them`; `gui:` (shown, not checked) | Partial. Covered for members, in the device list and the token list. The device list loses the token when a device is made an admin (found 2026-12-24): it shows the token of the admin certificate, which has none. The token list still names the device |
+| SE-18 | Devices listed by the token that enrolled them | `agent/views.rs` `devices_are_listed_by_the_token_that_enrolled_them`; `gui:` | Covered in both lists after promotion and code expiry. The run-through checks the promoted computer's code after ordinary revocation |
 | SE-19 | Tokens short-lived, 30 days by default | none | The CLI's default is 30 days, the app's 7; not tested |
 | SE-20 | MSI token properties kept out of install logs | `msi:` "token kept out of the MSI log" | Covered (Windows runner) |
 | SE-21 | Flow A: practice id, root, epoch 0 key, admin cert for this device | `agent/setup.rs` `practice_then_token`; `gui:` | Covered |
@@ -198,7 +198,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 ## What is left
 
-Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers, SE-18 the token of a device made an admin in the device list. The app's token default (SE-19) is shorter than the spec's.
+Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers. The app's token default (SE-19) is shorter than the spec's.
 
 Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-25 and SE-32 (agent step).
 

@@ -336,10 +336,22 @@ def run(a, b, c):
 
     tab(a, "Admin")
     a.wait_text("main", "This practice has only one Practice Admin")
+    # SE-17: revoke the code without removing B's membership.
+    a.click(row("Consulting rooms", "Revoke..."), "Revoke on the code's row")
+    a.wait_text("main", "Computers it already added stay.")
+    check("A can revoke access through a leaked code",
+          bool(a.find(row("Consulting rooms", "Leaked: remove access through this code"))))
+    a.wait_text("main", "Admin access stays.")
+    a.click(row("Consulting rooms", "Revoke"), "Stop only the code")
+    a.wait_text("main", "Revoked")
     a.click(row("Consulting Room 4", "Make admin..."), "Make admin on B's row")
     a.button("Make admin")
     ok = until(lambda: "only one Practice Admin" not in a.on("main").text(), 30, None)
     check("A no longer warns about a single admin", ok)
+    # SE-18: the promoted computer still names the code it joined with.
+    check("B's admin row shows its enrolment code",
+          bool(a.find("""//tr[td[contains(., 'Consulting Room 4')]]
+                         [td[span[.='Admin'] and contains(., 'Joined with "Consulting rooms"')]]""")))
     ok = until(lambda: b.on("main").find("//nav//button[normalize-space(.)='Admin']"), 30, None)
     check("B now has the Admin tab", bool(ok))
 

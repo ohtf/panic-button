@@ -52,7 +52,7 @@ A device cert is valid if:
 - "Remove this device" (non-cascade)
 - "This device or account is compromised - also remove everything it enrolled" (cascade)
 
-As built (2026-12-10): the device's confirmation offers Remove and, for an admin computer (only admins enrol others), "Compromised: remove it and every computer it added". An enrolment code's offers Revoke ("Computers it already added stay") and, once it has added any, "Leaked: also remove the N computers it added", which revokes the enroller cert with cascade.
+The device confirmation offers Remove and, for an admin computer, "Compromised: remove it and every computer it added". The code confirmation offers Revoke ("Computers it already added stay") and, once it has added any, "Leaked: remove access through this code". Leaked revokes the enroller certificate with cascade. A separate admin certificate stays valid. The list of computers that joined with the code includes former members, so its length cannot predict how many computers will lose access.
 
 ### Known limitation: backdated self-issued certs
 
