@@ -6,7 +6,7 @@
 use crate::core::io::{AlarmPhase, AlarmView, LocalAck, SenderPhase, UiEvent};
 use crate::core::peers::PeerClass;
 use crate::core::{Core, Mono};
-use crate::proto::StatusLevel;
+use crate::proto::{Role, StatusLevel};
 use serde_json::{Value, json};
 
 fn level(l: StatusLevel) -> &'static str {
@@ -177,12 +177,12 @@ pub fn ui_event(e: &UiEvent) -> Value {
     }
 }
 
-fn role(r: crate::proto::Role) -> &'static str {
+fn role(r: Role) -> &'static str {
     match r {
-        crate::proto::Role::Member => "member",
-        crate::proto::Role::Admin => "admin",
-        crate::proto::Role::Enroller => "enroller",
-        crate::proto::Role::Other(_) => "unknown",
+        Role::Member => "member",
+        Role::Admin => "admin",
+        Role::Enroller => "enroller",
+        Role::Other(_) => "unknown",
     }
 }
 
@@ -195,13 +195,21 @@ pub fn devices(core: &Core, now: Mono, wall: u64) -> Value {
     let me = core.device_id();
     let mut out = Vec::new();
     for d in t.members(wall) {
-        let Some(best) = t
-            .valid_certs(&d, wall)
-            .into_iter()
-            .max_by_key(|b| (b.role == crate::proto::Role::Admin, b.issued_at))
-        else {
+        let certs = t.valid_certs(&d, wall);
+        let latest = |role| {
+            certs
+                .iter()
+                .copied()
+                .filter(|c| c.role == role)
+                .max_by_key(|c| c.issued_at)
+        };
+        let member = latest(Role::Member);
+        let Some(best) = latest(Role::Admin).or(member) else {
             continue;
         };
+        // Promotion grants a new role. The member certificate still
+        // records how and when the computer joined (FR-ENR-007).
+        let enrolment = member.unwrap_or(best);
         let peer = core.peers().get(&d);
         let hb = peer.and_then(|p| p.heartbeat.as_ref());
         // A change this admin made that the device has not confirmed yet
@@ -216,9 +224,9 @@ pub fn devices(core: &Core, now: Mono, wall: u64) -> Value {
             "pending_label": pending.and_then(|s| s.label.clone()),
             "pending_room": pending.and_then(|s| s.room.clone()),
             "user": hb.map(|h| h.user_display.clone()),
-            "role": role(t.role(&d, wall).unwrap_or(best.role)),
-            "enrolled_at": best.issued_at,
-            "token_id": best.token_id.map(|x| x.to_hex()),
+            "role": role(best.role),
+            "enrolled_at": enrolment.issued_at,
+            "token_id": enrolment.token_id.map(|x| x.to_hex()),
             "path": peer.map(|p| class(p.class(now))),
             "last_heard_ms": peer.and_then(|p| p.last_heard()).map(|t| now.since(t)),
             "status": peer.and_then(|p| p.status()).map(level),
@@ -228,21 +236,18 @@ pub fn devices(core: &Core, now: Mono, wall: u64) -> Value {
 }
 
 /// Enrolment tokens this practice knows of (their enroller certs), with the
-/// devices each enrolled.
+/// devices each enrolled. This is history, including former members.
 pub fn tokens(core: &Core, wall: u64) -> Value {
     let Some(t) = core.trust() else {
         return Value::Array(vec![]);
     };
     let certs: Vec<_> = t.certs().map(|(_, b)| b).collect();
     let mut out = Vec::new();
-    for b in certs
-        .iter()
-        .filter(|b| b.role == crate::proto::Role::Enroller)
-    {
+    for b in certs.iter().filter(|b| b.role == Role::Enroller) {
         let Some(id) = b.token_id else { continue };
         let enrolled: Vec<Value> = certs
             .iter()
-            .filter(|c| c.role != crate::proto::Role::Enroller && c.token_id == Some(id))
+            .filter(|c| c.role != Role::Enroller && c.token_id == Some(id))
             .map(|c| json!({"device": c.subject.to_hex(), "label": c.label, "enrolled_at": c.issued_at}))
             .collect();
         out.push(json!({
@@ -506,5 +511,195 @@ mod tests {
         assert!(merge_practice_settings(s, &json!({"colour": "red"})).is_err());
         let v = practice_settings(&Default::default(), 0);
         assert!(v["hold_ms"].is_null());
+    }
+
+    use crate::core::io::UserAction;
+    use crate::core::time::DAY;
+    use crate::core::{Identity, Input};
+    use crate::crypto::DeviceKeys;
+    use crate::proto::TokenId;
+
+    const T0: u64 = 1_763_100_000_000;
+    const JOINED: u64 = T0 + DAY;
+    const ROLLOUT: TokenId = TokenId([1; 16]);
+
+    type Code<'a> = (TokenId, &'a str, &'a [(&'a DeviceKeys, &'a str)]);
+
+    fn practice_with_codes(codes: &[Code<'_>]) -> Core {
+        use crate::core::bootstrap::{new_device_keys, new_practice};
+        use crate::core::rng::CoreRng;
+        use crate::crypto::token::{TokenRequest, create_token, enrol_with_token};
+        use crate::proto::{Cbor, CertSerial};
+
+        let mut rng = CoreRng::from_seed([18; 32]);
+        let admin = new_device_keys(&mut rng);
+        let mut state = new_practice(&mut rng, &admin, "Test Surgery", "Reception", T0).state;
+        let practice = state.practice.as_ref().expect("practice");
+        let issuer_chain = state.certs.clone();
+
+        for &(token_id, token_label, computers) in codes {
+            let (token, enroller_cert) = create_token(
+                &admin,
+                rng.bytes(),
+                &state.group_keys[0].key,
+                TokenRequest {
+                    practice_id: practice.practice_id,
+                    practice_name: practice.name.clone(),
+                    root_pub: practice.root_pub,
+                    label: token_label.into(),
+                    token_id,
+                    enroller_serial: CertSerial(rng.bytes()),
+                    issued_at: T0,
+                    expires_at: T0 + 30 * DAY,
+                    epoch: 0,
+                    relay_urls: vec![],
+                    seed_peers: vec![],
+                    network: Default::default(),
+                    issuer_chain: issuer_chain.clone(),
+                },
+            )
+            .expect("token");
+            state.certs.push(enroller_cert.to_cbor());
+            for (keys, label) in computers {
+                let cert = enrol_with_token(&token, keys, label, CertSerial(rng.bytes()), JOINED)
+                    .expect("enrol");
+                state.certs.push(cert.to_cbor());
+            }
+        }
+
+        let mut core = Core::new(
+            Identity { keys: admin },
+            state,
+            Default::default(),
+            [19; 32],
+        );
+        core.handle(Mono::ZERO, JOINED, Input::Tick);
+        core
+    }
+
+    fn row<'a>(rows: &'a Value, field: &str, id: &str) -> &'a Value {
+        rows.as_array()
+            .expect("list")
+            .iter()
+            .find(|r| r[field] == id)
+            .unwrap_or_else(|| panic!("missing {field} {id}"))
+    }
+
+    /// SE-18, FR-ENR-007: check both lists after promotion and code expiry.
+    #[test]
+    fn devices_are_listed_by_the_token_that_enrolled_them() {
+        use crate::core::bootstrap::new_device_keys;
+        let mut rng = crate::core::rng::CoreRng::from_seed([20; 32]);
+        let room1 = new_device_keys(&mut rng);
+        let room2 = new_device_keys(&mut rng);
+        let desk = new_device_keys(&mut rng);
+        let codes: [Code; 3] = [
+            (
+                ROLLOUT,
+                "IT rollout",
+                &[(&room1, "Room 1"), (&room2, "Room 2")],
+            ),
+            (TokenId([2; 16]), "Branch", &[(&desk, "Branch desk")]),
+            (TokenId([3; 16]), "Spare", &[]),
+        ];
+        let mut core = practice_with_codes(&codes);
+        let now = Mono::ZERO;
+        core.handle(
+            now,
+            JOINED + DAY,
+            Input::User(UserAction::Promote {
+                device: room1.device_id(),
+            }),
+        );
+
+        // The admin certificate and code expiry must both leave the
+        // original enrolment visible (ADR 0012).
+        let wall = T0 + 32 * DAY;
+        let devices = devices(&core, now, wall);
+        let tokens = tokens(&core, wall);
+        assert_eq!(devices.as_array().expect("devices").len(), 4);
+        assert_eq!(tokens.as_array().expect("tokens").len(), codes.len());
+        let founder = row(&devices, "device", &core.device_id().to_hex());
+        assert_eq!(founder.get("token_id"), Some(&Value::Null));
+        for (id, label, computers) in codes {
+            let token = row(&tokens, "token_id", &id.to_hex());
+            assert_eq!(token["label"], label);
+            assert_eq!(token["expired"], true);
+            let enrolled = &token["enrolled"];
+            assert_eq!(
+                enrolled.as_array().expect("enrolled").len(),
+                computers.len()
+            );
+            for (keys, label) in computers {
+                let device = keys.device_id().to_hex();
+                let member = row(&devices, "device", &device);
+                let role = if keys.device_id() == room1.device_id() {
+                    "admin"
+                } else {
+                    "member"
+                };
+                assert_eq!(member["role"], role);
+                assert_eq!(member["token_id"], id.to_hex());
+                assert_eq!(member["enrolled_at"], JOINED);
+                let entry = row(enrolled, "device", &device);
+                assert_eq!(entry["label"], *label);
+                assert_eq!(entry["enrolled_at"], JOINED);
+            }
+        }
+    }
+
+    /// H13, ADR 0012: a cascade revokes only the access the code granted.
+    #[test]
+    fn revoking_a_leaked_code_preserves_independent_admin_access() {
+        use crate::core::bootstrap::new_device_keys;
+        let mut rng = crate::core::rng::CoreRng::from_seed([21; 32]);
+        let room1 = new_device_keys(&mut rng);
+        let room2 = new_device_keys(&mut rng);
+        let mut core = practice_with_codes(&[(
+            ROLLOUT,
+            "IT rollout",
+            &[(&room1, "Room 1"), (&room2, "Room 2")],
+        )]);
+        let now = Mono::ZERO;
+        let wall = JOINED + DAY;
+        core.handle(
+            now,
+            wall,
+            Input::User(UserAction::Promote {
+                device: room1.device_id(),
+            }),
+        );
+        let enroller = core
+            .trust()
+            .expect("practice")
+            .certs()
+            .map(|(_, c)| c)
+            .find(|c| c.role == Role::Enroller && c.token_id == Some(ROLLOUT))
+            .expect("rollout code")
+            .subject;
+        core.handle(
+            now,
+            wall,
+            Input::User(UserAction::Revoke {
+                device: enroller,
+                cascade: true,
+                reason: "Leaked code".into(),
+            }),
+        );
+        let remaining = devices(&core, now, wall);
+        let rows = remaining.as_array().expect("remaining devices");
+        assert_eq!(rows.len(), 2);
+        assert!(
+            !rows
+                .iter()
+                .any(|d| d["device"] == room2.device_id().to_hex())
+        );
+        let promoted = row(&remaining, "device", &room1.device_id().to_hex());
+        assert_eq!(promoted["role"], "admin");
+        assert_eq!(promoted.get("token_id"), Some(&Value::Null));
+        let history = tokens(&core, wall);
+        let token = row(&history, "token_id", &ROLLOUT.to_hex());
+        assert_eq!(token["revoked"], true);
+        assert_eq!(token["enrolled"].as_array().expect("history").len(), 2);
     }
 }

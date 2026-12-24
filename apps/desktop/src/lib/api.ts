@@ -50,7 +50,7 @@ export const api = {
   practiceSettings: () => call<PracticeSettings>("practice.settings"),
   setPracticeSettings: (changes: Record<string, unknown>) => call("practice.set_settings", changes),
   tokens: () => call<Token[]>("tokens"),
-  /** `cascade`: also remove every computer the code added (a leaked code). */
+  /** `cascade`: also revoke access granted by this code. Independent admin access stays. */
   revokeToken: (token_id: string, cascade = false) => call("token.revoke", { token_id, cascade }),
   recoverAdmin: (kit_path: string, passphrase: string) => call("admin.recover", { kit_path, passphrase }),
   auditExport: () => call<{ csv: string; entries: number }>("audit.export"),

@@ -36,7 +36,8 @@ pub enum TokenCommand {
     List,
     /// Revoke a token (admin; asks the running agent). Devices it already
     /// enrolled stay members (review them with `panic-button token list`),
-    /// unless `--leaked`, which removes them too.
+    /// unless `--leaked` revokes access through this token. Independent
+    /// admin access stays. Remove unknown devices separately.
     Revoke {
         token_id: String,
         #[arg(long)]
