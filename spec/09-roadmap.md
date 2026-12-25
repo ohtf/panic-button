@@ -23,6 +23,7 @@ Build in this order. Each milestone ends with green CI and a short demo note in 
   - 2026-12-20: checked mDNS discovery, TCP retries, malformed packets, waiting for a sender's certificate and sync requests (PR-39, PR-44 to PR-46, PR-52, PR-74 and PR-75).
   - 2026-12-21: checked that a new peer receives its frame after one of 64 outbound TCP connections fails (PR-38).
   - 2026-12-24: kept the enrolment code visible after promotion and clarified which computers lose access when a code leaks (SE-17, SE-18).
+  - 2026-12-25: checked the certificate issued from a recovery kit, refusal of invalid kits and admin access after reloading an enrolled computer's database (SE-32).
 
 ### M2 Core and simulator
 
