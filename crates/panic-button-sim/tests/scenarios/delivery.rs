@@ -37,6 +37,55 @@ pub(super) fn request_to(w: &World, source: SocketAddrV4) -> SyncRequest {
         .expect("a sync request back to the source")
 }
 
+/// P1, P9, H01: late starters need the older neighbour's address before
+/// it restarts and loses theirs. Only unicast works after the restart.
+#[test]
+fn discovery_survives_a_restart_after_group_traffic_stops() {
+    for multicast in [false, true] {
+        let mut spec = WorldSpec::flat(3, 31);
+        spec.segments[0].multicast_ok = multicast;
+        spec.segments[0].broadcast_ok = !multicast;
+        spec.nodes[1].start_at = 2_000;
+        spec.nodes[2].start_at = 2_100;
+        let mut w = World::new(spec);
+        w.run_until(1_000);
+        w.watch = vec![0];
+        w.run_until(8_000);
+        for group in [UdpDest::Multicast, UdpDest::Broadcast] {
+            let replies: Vec<_> = w
+                .watched
+                .iter()
+                .filter(|p| {
+                    p.dest == Destination::Udp(group) && w.classify(&p.bytes) == "Heartbeat"
+                })
+                .map(|p| p.t)
+                .collect();
+            assert_eq!(
+                replies.len(),
+                1,
+                "both arrivals share one round: {replies:?}"
+            );
+            assert!((3_000..=4_005).contains(&replies[0]));
+        }
+
+        w.at(8_100, WorldEvent::Crash(0));
+        w.at(
+            9_000,
+            WorldEvent::SegmentFlags {
+                segment: 0,
+                multicast_ok: false,
+                broadcast_ok: false,
+                client_isolation: false,
+            },
+        );
+        w.at(10_000, WorldEvent::Restart(0));
+        w.run_until(90_000);
+        let id = w.raise_now(1).expect("raise");
+        w.run_for(2_000);
+        super::delivered_within(&w, &id, 90_000, 2_000, [0, 2]);
+    }
+}
+
 /// PR-44: one peer answers at once, one sleeps through the first retry
 /// and one sleeps through both. A Receipt stops retries for that peer only.
 #[test]

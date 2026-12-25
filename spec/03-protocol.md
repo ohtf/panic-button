@@ -91,6 +91,8 @@ Body = {
 
 Sent every `HEARTBEAT_INTERVAL` on multicast and broadcast, by unicast UDP to peers flagged `unicast_only`, and to every connected relay.
 
+On the first verified heartbeat from a peer, if it arrived by multicast or broadcast and the next heartbeat is more than 2 s away, bring that round forward to a random 1 to 2 s from now. Several new peers can share the same round. This gives late starters a chance to learn a return address before group traffic stops (ADR 0013, decision 22).
+
 ```
 {
   0: label          tstr

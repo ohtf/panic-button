@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-24.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-25.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -58,7 +58,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 |---|---|---|---|
 | PR-19 | Every message type encodes as specified | `tests/messages.rs` `every_message_type_round_trips_and_matches_golden`, `alarm_raised_round_trips`, `cert_round_trip` | Covered |
 | PR-20 | Unknown message types are dropped | `tests/messages.rs` `unknown_message_type_is_rejected` | Covered |
-| PR-21 | Heartbeats go by multicast, broadcast, unicast to `unicast_only` peers, and every relay | `sim:` `s1_flat_lan_30_nodes`, `s2_multicast_blocked_broadcast_allowed`, `s3_unicast_only_with_seed_peer`, `s6_wifi_isolation_with_relay` (each needs heartbeats by that path to turn green) | Covered |
+| PR-21 | Heartbeats go by multicast, broadcast, unicast to `unicast_only` peers, and every relay | `sim:` `s1_flat_lan_30_nodes`, `s2_multicast_blocked_broadcast_allowed`, `s3_unicast_only_with_seed_peer`, `s6_wifi_isolation_with_relay`, `discovery_survives_a_restart_after_group_traffic_stops` | Covered, including a single early round for several new LAN peers |
 | PR-22 | Unknown alarm kinds are treated as help | `tests/messages.rs` `unknown_alarm_kind_survives_as_other`; `sim:` `an_unknown_alarm_kind_alerts_as_help` | Covered |
 | PR-23 | Only the origin may cancel; others' Cancelled is ignored | `core/alarm.rs` `p11_only_origin_cancels`; `prop:` `p2_p11_attacks`, P11 in every random world | Covered |
 | PR-24 | Resolved may come from any enrolled device | `sim:` `s8_asleep_through_alarm_sees_history_only` (node 1 resolves node 0's alarm) | Covered |

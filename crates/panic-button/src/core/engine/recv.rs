@@ -407,6 +407,18 @@ impl Core {
 
     fn on_heartbeat(&mut self, now: Mono, wall: WallMs, body: &Body, hb: Heartbeat, a: Arrival) {
         let sender = body.sender;
+        // A late starter missed our first heartbeat. Let it learn our
+        // address while the group path still works. Nearby arrivals share
+        // the next round, and repeat heartbeats cannot start a reply loop.
+        if matches!(a.path, PathKind::Multicast | PathKind::Broadcast)
+            && self.next_heartbeat > now + 2 * SECOND
+            && self
+                .peers
+                .get(&sender)
+                .is_none_or(|p| p.heartbeat.is_none())
+        {
+            self.next_heartbeat = now + SECOND + self.rng.below_incl(SECOND);
+        }
         self.peers.heard(sender, a.path, a.from, now, wall);
         if body.created_at > wall.saturating_add(FUTURE_SKEW_LIMIT)
             && self.skew_logged.insert(sender)
