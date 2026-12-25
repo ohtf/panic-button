@@ -941,3 +941,90 @@ async fn agent_loop(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::setup::{TokenOptions, create_enrolment_token, init_practice};
+    use crate::proto::{Cbor, Cert, Role};
+
+    const PASS: &str = "a long enough passphrase";
+
+    /// SE-32, flow D (`spec/04-security.md`): a real recovery kit makes a
+    /// member an admin, with a cert signed by the practice root for this
+    /// device's own keys. A wrong passphrase, another practice's kit and a
+    /// file that is not a kit are refused.
+    #[test]
+    fn a_recovery_kit_makes_a_member_an_admin() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let admin_dir = d.path().join("admin");
+        let kit = d.path().join("kit");
+        init_practice(&admin_dir, "Test Surgery", "Reception", PASS, &kit).expect("init");
+        let o = TokenOptions {
+            days: 1,
+            ..Default::default()
+        };
+        let token = create_enrolment_token(&admin_dir, &o).expect("token").text;
+        let token = Token::parse(&token).expect("parse");
+
+        let wall = wall_now();
+        let mut rng = CoreRng::from_seed([1; 32]);
+        let keys = new_device_keys(&mut rng);
+        let (me, kx) = (keys.device_id(), keys.kx_pub());
+        let state = enrol_with_token_state(&mut rng, &keys, &token, "Room 1", wall).expect("enrol");
+        let practice = state.practice.clone().expect("practice");
+        let mut core = Core::new(Identity { keys }, state, Default::default(), [2; 32]);
+        core.handle(Mono::ZERO, wall, Input::Tick);
+        let is_admin = |c: &Core| c.trust().expect("trust").is_admin(&me, wall);
+        assert!(core.trust().expect("trust").is_member(&me, wall));
+        assert!(!is_admin(&core));
+
+        let recover = |kit: &std::path::Path, pass: &str| {
+            recovery_cert(
+                kit,
+                pass,
+                practice.practice_id,
+                me,
+                kx,
+                "Room 1".into(),
+                wall,
+            )
+        };
+        let refused = |kit: &std::path::Path, pass: &str, why: &str| {
+            let e = recover(kit, pass).expect_err(why);
+            assert!(e.contains(why), "{e}");
+        };
+        refused(&kit, "the wrong passphrase", "does not open");
+        let other = d.path().join("other-kit");
+        init_practice(
+            &d.path().join("other"),
+            "Other Surgery",
+            "Desk",
+            PASS,
+            &other,
+        )
+        .expect("init other");
+        refused(&other, PASS, "is for Other Surgery");
+        let junk = d.path().join("junk");
+        std::fs::write(&junk, b"not a kit").expect("write");
+        refused(&junk, PASS, "not a Panic Button recovery kit");
+        refused(&d.path().join("missing"), PASS, "cannot read");
+
+        let raw = recover(&kit, PASS).expect("recover");
+        let cert = Cert::from_cbor(&raw).expect("decode");
+        let body = crate::crypto::cert::verify_cert_signature(&cert).expect("signature");
+        assert_eq!(body.issuer, practice.root_pub, "signed by the root");
+        assert_eq!(body.practice_id, practice.practice_id);
+        assert_eq!((body.subject, body.subject_kx), (me, kx));
+        assert_eq!(body.role, Role::Admin);
+        assert_eq!(body.label, "Room 1");
+        assert_eq!(body.expires_at, 0, "admin access does not expire");
+
+        core.handle(
+            Mono::ZERO,
+            wall,
+            Input::User(UserAction::InstallOwnCert(raw)),
+        );
+        assert!(is_admin(&core));
+    }
+}

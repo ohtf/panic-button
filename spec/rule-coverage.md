@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-24.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-25.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -179,7 +179,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | SE-29 | Flow B: the token is blanked after enrolment where possible | `msi:` "token blanked after enrolment" | Covered (Windows runner; added 2026-11-21) |
 | SE-30 | Flow C: count practices nearby from tags only | `sim:` `join_by_approval_on_the_lan`; `gui:` ("running on 2 other computers") | Covered |
 | SE-31 | Flow C: code shown on both computers, approve, confirm the practice name | `sim:` `join_by_approval_on_the_lan`; `gui:` | Covered |
-| SE-32 | Flow D: the root signs a new admin cert for this device | `sim:` `a_recovered_admin_cert_makes_a_member_an_admin`; `agent/setup.rs` `new_recovery_kit_opens_with_the_new_passphrase_only` | Covered in the core; the agent's kit-to-cert step is not tested |
+| SE-32 | Flow D: the root signs a new admin cert for this device | `sim:` `a_recovered_admin_cert_makes_a_member_an_admin`; `agent/runtime.rs` `a_recovery_kit_makes_a_member_an_admin`; `agent/setup.rs` `new_recovery_kit_opens_with_the_new_passphrase_only`; `tests/netns/run.sh` (`practice recover`) | Covered (2026-12-25) on an enrolled device, with a real kit; the wrong passphrase, another practice's kit and a file that is not a kit are refused. Zeroizing the root key is not checked |
 
 ### Revocation, key storage, privacy, supply chain
 
@@ -200,7 +200,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers. The app's token default (SE-19) is shorter than the spec's.
 
-Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-25 and SE-32 (agent step).
+Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-25 (a test needs a way to make the kit check fail).
 
 ### SE-05 audit gaps
 
