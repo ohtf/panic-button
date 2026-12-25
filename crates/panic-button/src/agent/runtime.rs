@@ -941,3 +941,123 @@ async fn agent_loop(
         }
     }
 }
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::agent::setup::{TokenOptions, create_enrolment_token, init_practice};
+    use crate::proto::{Cbor, Cert, PracticeId, Role};
+    use std::path::Path;
+
+    const PASS: &str = "a long enough passphrase";
+
+    /// SE-32, H12: flow D must refuse an unreadable kit or one issued for
+    /// another practice, even with the correct passphrase.
+    #[test]
+    fn recovery_requires_a_readable_kit_for_this_practice() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let kit = dir.path().join("kit");
+        let practice = init_practice(dir.path(), "Test Surgery", "Desk", PASS, &kit).expect("init");
+        let id = PracticeId::from_hex(&practice.practice_id).expect("practice id");
+        let keys = new_device_keys(&mut CoreRng::from_seed([3; 32]));
+        let wall = wall_now();
+        let refused = |path: &Path, pass: &str, practice_id, reason: &str| {
+            let error = recovery_cert(
+                path,
+                pass,
+                practice_id,
+                keys.device_id(),
+                keys.kx_pub(),
+                "Room 1".into(),
+                wall,
+            )
+            .expect_err(reason);
+            assert!(error.contains(reason), "expected {reason:?}, got {error:?}");
+        };
+        refused(&kit, "the wrong passphrase", id, "does not open");
+        refused(&kit, PASS, PracticeId([7; 16]), "is for Test Surgery");
+        let junk = dir.path().join("junk");
+        std::fs::write(&junk, b"not a kit").expect("write");
+        refused(&junk, PASS, id, "not a Panic Button recovery kit");
+        refused(&dir.path().join("missing"), PASS, id, "cannot read");
+    }
+
+    /// SE-32, FR-ADM-005, H12: the root signs an admin certificate for
+    /// the enrolled member's own keys. Access must survive a restart.
+    #[test]
+    fn a_recovery_kit_makes_a_member_an_admin() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let admin_dir = dir.path().join("admin");
+        let kit = dir.path().join("kit");
+        init_practice(&admin_dir, "Test Surgery", "Reception", PASS, &kit).expect("init");
+        let options = TokenOptions {
+            days: 1,
+            ..Default::default()
+        };
+        let code = create_enrolment_token(&admin_dir, &options).expect("token");
+        let token = Token::parse(&code.text).expect("parse");
+
+        let joined = wall_now();
+        let wall = joined + crate::core::time::MINUTE;
+        let mut rng = CoreRng::from_seed([1; 32]);
+        let keys = new_device_keys(&mut rng);
+        let (me, kx) = (keys.device_id(), keys.kx_pub());
+        let state =
+            enrol_with_token_state(&mut rng, &keys, &token, "Room 1", joined).expect("enrol");
+        let db = dir.path().join("member.db");
+        let mut store = Store::open(&db).expect("member store");
+        store.save_identity(&keys).expect("save identity");
+        store.apply_all(&state.to_ops()).expect("save enrolment");
+        let mut core = Core::new(Identity { keys }, state, Default::default(), [2; 32]);
+        core.handle(Mono::ZERO, wall, Input::Tick);
+        let role = |c: &Core| c.trust().expect("trust").role(&me, wall);
+        assert_eq!(role(&core), Some(Role::Member));
+
+        let practice = core.practice().expect("practice");
+        let raw = recovery_cert(
+            &kit,
+            PASS,
+            practice.practice_id,
+            me,
+            kx,
+            "Room 1".into(),
+            wall,
+        )
+        .expect("recover");
+        let cert = Cert::from_cbor(&raw).expect("decode");
+        let body = crate::crypto::cert::verify_cert_signature(&cert).expect("signature");
+        assert_eq!(body.issuer, practice.root_pub, "signed by the root");
+        assert_eq!(body.practice_id, practice.practice_id);
+        assert_eq!((body.subject, body.subject_kx), (me, kx));
+        assert_eq!(body.role, Role::Admin);
+        assert_eq!(body.label, "Room 1");
+        assert_eq!(body.issued_at, wall);
+        assert_eq!(
+            body.token_id, None,
+            "a root-issued certificate has no token"
+        );
+        assert_eq!(body.expires_at, 0, "admin access does not expire");
+
+        let outputs = core.handle(
+            Mono::ZERO,
+            wall,
+            Input::User(UserAction::InstallOwnCert(raw)),
+        );
+        assert_eq!(role(&core), Some(Role::Admin));
+        for output in outputs {
+            if let Output::Persist(op) = output {
+                store.apply(&op).expect("persist recovery");
+            }
+        }
+        drop(core);
+        drop(store);
+
+        let store = Store::open(&db).expect("reopen member store");
+        let keys = store.load_identity().expect("load identity").expect("keys");
+        let state = store.load().expect("load membership");
+        let mut restarted = Core::new(Identity { keys }, state, Default::default(), rng.bytes());
+        restarted.handle(Mono::ZERO, wall, Input::Tick);
+        assert_eq!(restarted.device_id(), me);
+        assert_eq!(role(&restarted), Some(Role::Admin));
+    }
+}
