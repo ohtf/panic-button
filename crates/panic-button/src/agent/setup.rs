@@ -5,18 +5,17 @@
 //! app: create a practice (flow A in `spec/04-security.md`), create an
 //! enrolment token (flow B), and make a new recovery kit.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::core::bootstrap::{new_device_keys, new_practice};
 use crate::core::rng::CoreRng;
-use crate::crypto::CryptoError;
-use crate::crypto::TrustStore;
 use crate::crypto::recovery::{
     KdfParams, RecoveryContents, RecoveryKit, check_passphrase, open_kit, seal_kit,
 };
 use crate::crypto::token::{TokenRequest, create_token};
-use crate::proto::{Cbor, Cert, CertSerial, DeviceId, TokenId};
+use crate::crypto::{CryptoError, TrustStore};
+use crate::proto::{Cbor, Cert, CertSerial, DeviceId, PracticeId, TokenId};
 use crate::store::Store;
 use anyhow::{Context, bail};
 
@@ -56,9 +55,48 @@ fn open_store(dir: &Path) -> anyhow::Result<Store> {
     Ok(Store::open(&dir.join("panic-button.db"))?)
 }
 
-/// The signature of [`seal_kit`]. The tests pass one that makes a bad kit.
-type SealKit =
-    fn(&RecoveryContents, &str, [u8; 16], [u8; 24], KdfParams) -> Result<RecoveryKit, CryptoError>;
+/// Take ownership so the decrypted root is dropped before verification.
+type SealKit = fn(RecoveryContents, &str, &mut CoreRng) -> Result<RecoveryKit, CryptoError>;
+
+fn seal_recovery_kit(
+    contents: RecoveryContents,
+    pass: &str,
+    rng: &mut CoreRng,
+) -> Result<RecoveryKit, CryptoError> {
+    seal_kit(&contents, pass, rng.bytes(), rng.bytes(), KdfParams::V1)
+}
+
+/// SE-25: check the encoded kit before writing, then compare the saved
+/// bytes so we need only one passphrase check. Never overwrite a kit.
+fn write_checked_kit(
+    path: &Path,
+    kit: &RecoveryKit,
+    pass: &str,
+    practice_id: PracticeId,
+    root_pub: [u8; 32],
+) -> anyhow::Result<()> {
+    let bytes = kit.to_cbor();
+    let check = open_kit(&RecoveryKit::from_cbor(&bytes)?, pass)?;
+    if check.practice_id != practice_id || check.root.public() != root_pub {
+        bail!("recovery kit check failed");
+    }
+    drop(check);
+    write_private(path, &bytes)?;
+    verify_saved_kit(path, &bytes)
+        .with_context(|| format!("cannot verify the saved recovery kit at {}", path.display()))
+}
+
+fn verify_saved_kit(path: &Path, expected: &[u8]) -> anyhow::Result<()> {
+    // One extra byte detects appended data without reading an unbounded file.
+    let mut saved = Vec::new();
+    std::fs::File::open(path)?
+        .take(expected.len() as u64 + 1)
+        .read_to_end(&mut saved)?;
+    if saved != expected {
+        bail!("the saved file differs from the checked kit");
+    }
+    Ok(())
+}
 
 /// What a new practice needs to be registered elsewhere (for example with
 /// a relay operator).
@@ -93,7 +131,7 @@ pub fn init_practice(
     passphrase: &str,
     kit_path: &Path,
 ) -> anyhow::Result<NewPractice> {
-    init_practice_with(dir, name, label, passphrase, kit_path, seal_kit)
+    init_practice_with(dir, name, label, passphrase, kit_path, seal_recovery_kit)
 }
 
 fn init_practice_with(
@@ -130,20 +168,14 @@ fn init_practice_with(
         root: np.root,
         created_at: now,
     };
-    let kit = seal(
-        &contents,
+    let kit = seal(contents, passphrase, &mut rng)?;
+    write_checked_kit(
+        kit_path,
+        &kit,
         passphrase,
-        rng.bytes(),
-        rng.bytes(),
-        KdfParams::V1,
+        practice.practice_id,
+        practice.root_pub,
     )?;
-    // Prove the passphrase opens it before relying on it.
-    let check = open_kit(&kit, passphrase)?;
-    if check.root.public() != practice.root_pub {
-        bail!("recovery kit check failed");
-    }
-    drop(contents);
-    write_private(kit_path, &kit.to_cbor())?;
     store.apply_all(np.state.to_ops().iter())?;
     Ok(NewPractice {
         name: practice.name,
@@ -182,7 +214,7 @@ pub fn new_recovery_kit(
     new_kit: &Path,
     new_pass: &str,
 ) -> anyhow::Result<NewKit> {
-    new_recovery_kit_with(dir, old_kit, old_pass, new_kit, new_pass, seal_kit)
+    new_recovery_kit_with(dir, old_kit, old_pass, new_kit, new_pass, seal_recovery_kit)
 }
 
 fn new_recovery_kit_with(
@@ -197,33 +229,31 @@ fn new_recovery_kit_with(
     if new_kit.exists() {
         bail!("{} already exists; choose another name", new_kit.display());
     }
-    let old = open_kit_file(old_kit, old_pass)?;
+    let mut contents = open_kit_file(old_kit, old_pass)?;
+    let root_pub = contents.root.public();
     if let Some(dir) = dir
         && dir.join("panic-button.db").exists()
         && let Some(p) = open_store(dir)?.load()?.practice
-        && p.practice_id != old.practice_id
     {
-        bail!(
-            "this recovery kit is for {}, not {}",
-            old.practice_name,
-            p.name
-        );
+        if p.practice_id != contents.practice_id {
+            bail!(
+                "this recovery kit is for {}, not {}",
+                contents.practice_name,
+                p.name
+            );
+        }
+        if p.root_pub != root_pub {
+            bail!("this recovery kit has the wrong root key for {}", p.name);
+        }
     }
-    let root_pub = old.root.public();
-    let contents = RecoveryContents {
-        practice_id: old.practice_id,
-        practice_name: old.practice_name.clone(),
-        root: old.root,
-        created_at: wall_now(),
-    };
+    let practice_id = contents.practice_id;
+    let practice = contents.practice_name.clone();
+    contents.created_at = wall_now();
     let mut rng = CoreRng::from_seed(crate::agent::runtime::os_seed()?);
-    let kit = seal(&contents, new_pass, rng.bytes(), rng.bytes(), KdfParams::V1)?;
-    if open_kit(&kit, new_pass)?.root.public() != root_pub {
-        bail!("recovery kit check failed");
-    }
-    write_private(new_kit, &kit.to_cbor())?;
+    let kit = seal(contents, new_pass, &mut rng)?;
+    write_checked_kit(new_kit, &kit, new_pass, practice_id, root_pub)?;
     Ok(NewKit {
-        practice: contents.practice_name.clone(),
+        practice,
         path: new_kit.to_path_buf(),
     })
 }
@@ -574,59 +604,65 @@ mod tests {
         assert!(files > 0);
     }
 
-    /// A kit the user's passphrase does not open.
-    fn seal_with_another_passphrase(
-        c: &RecoveryContents,
-        _: &str,
-        salt: [u8; 16],
-        nonce: [u8; 24],
-        params: KdfParams,
-    ) -> Result<RecoveryKit, CryptoError> {
-        seal_kit(c, "not what the user typed", salt, nonce, params)
-    }
-
-    /// A kit that opens, but holds another practice's root key.
-    fn seal_another_root(
-        c: &RecoveryContents,
-        pass: &str,
-        salt: [u8; 16],
-        nonce: [u8; 24],
-        params: KdfParams,
-    ) -> Result<RecoveryKit, CryptoError> {
-        let other = RecoveryContents {
-            practice_id: c.practice_id,
-            practice_name: c.practice_name.clone(),
-            root: crate::crypto::keys::SigningSecret::from_secret([7; 32]),
-            created_at: c.created_at,
-        };
-        seal_kit(&other, pass, salt, nonce, params)
-    }
-
-    const BAD_SEALS: [(SealKit, &str); 2] = [
-        (seal_with_another_passphrase, "passphrase"),
-        (seal_another_root, "recovery kit check failed"),
+    // Change one field at a time. Each case still produces a valid encrypted kit.
+    const BAD_SEALS: [(&str, SealKit, &str); 3] = [
+        (
+            "wrong passphrase",
+            |contents, _, rng| seal_recovery_kit(contents, "not what the user typed", rng),
+            "wrong passphrase",
+        ),
+        (
+            "wrong practice",
+            |mut contents, pass, rng| {
+                contents.practice_id.0[0] ^= 1;
+                seal_recovery_kit(contents, pass, rng)
+            },
+            "recovery kit check failed",
+        ),
+        (
+            "wrong root",
+            |mut contents, pass, rng| {
+                contents.root = crate::crypto::keys::SigningSecret::from_secret(rng.bytes());
+                seal_recovery_kit(contents, pass, rng)
+            },
+            "recovery kit check failed",
+        ),
     ];
 
-    /// SE-25 (`spec/04-security.md`, flow A, step 6): setup stops if the
-    /// passphrase does not open the kit, or the kit does not hold this
-    /// practice's root key. No kit is written and no practice is created, so
-    /// the user can try again.
+    /// SE-25, H12: a bad kit or a failed save must leave setup retryable.
     #[test]
     fn setup_stops_if_the_kit_cannot_be_reopened() {
         let d = tempfile::tempdir().expect("tempdir");
         let dir = d.path().join("state");
         let kit = d.path().join("kit");
         let pass = "the first passphrase";
-        for (seal, want) in BAD_SEALS {
-            let e = init_practice_with(&dir, "Test Surgery", "Reception", pass, &kit, seal)
-                .expect_err("setup should stop");
-            assert!(e.to_string().contains(want), "{e}");
-            assert!(!kit.exists(), "no kit is left behind");
-            assert!(!is_enrolled(&dir).expect("readable"), "no practice is made");
+        let state = || open_store(&dir).expect("store").load().expect("load");
+        for (reason, seal, expected) in BAD_SEALS {
+            let err = init_practice_with(&dir, "Test Surgery", "Reception", pass, &kit, seal)
+                .expect_err(reason);
+            assert!(err.to_string().contains(expected), "{reason}: {err}");
+            assert!(!kit.exists(), "{reason}: a kit was written");
+            assert_eq!(state(), Default::default(), "{reason}");
         }
-        init_practice(&dir, "Test Surgery", "Reception", pass, &kit).expect("a second try");
-        assert!(is_enrolled(&dir).expect("readable"));
-        assert!(open_kit_file(&kit, pass).is_ok());
+
+        let occupied = d.path().join("existing.kit");
+        std::fs::write(&occupied, b"keep me").expect("occupy path");
+        let err = init_practice(&dir, "Test Surgery", "Reception", pass, &occupied)
+            .expect_err("file exists");
+        assert_eq!(
+            err.downcast_ref::<std::io::Error>()
+                .expect("I/O error")
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read(occupied).expect("read"), b"keep me");
+        assert_eq!(state(), Default::default());
+
+        init_practice(&dir, "Test Surgery", "Reception", pass, &kit).expect("retry");
+        let practice = state().practice.expect("enrolled");
+        let saved = open_kit_file(&kit, pass).expect("open saved kit");
+        assert_eq!(saved.practice_id, practice.practice_id);
+        assert_eq!(saved.root.public(), practice.root_pub);
     }
 
     /// The same check when an admin makes a new kit: a bad one is not
@@ -638,13 +674,60 @@ mod tests {
         let (old, new) = (d.path().join("old.kit"), d.path().join("new.kit"));
         let (first, second) = ("the first passphrase", "the second passphrase");
         init_practice(&dir, "Test Surgery", "Reception", first, &old).expect("init");
-        for (seal, want) in BAD_SEALS {
-            let e = new_recovery_kit_with(Some(&dir), &old, first, &new, second, seal)
-                .expect_err("should stop");
-            assert!(e.to_string().contains(want), "{e}");
-            assert!(!new.exists(), "no kit is left behind");
+        let original = std::fs::read(&old).expect("read original");
+        for (reason, seal, expected) in BAD_SEALS {
+            let err = new_recovery_kit_with(Some(&dir), &old, first, &new, second, seal)
+                .expect_err(reason);
+            assert!(err.to_string().contains(expected), "{reason}: {err}");
+            assert!(!new.exists(), "{reason}: a kit was written");
+            assert_eq!(std::fs::read(&old).expect("read old"), original, "{reason}");
         }
         assert!(open_kit_file(&old, first).is_ok());
+    }
+
+    /// SE-25: two files with an identical prefix need not be the same kit.
+    #[test]
+    fn saved_kit_must_match_the_checked_bytes_exactly() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("kit");
+        for bytes in [b"ki".as_slice(), b"kit!", b"kid"] {
+            std::fs::write(&path, bytes).expect("write");
+            verify_saved_kit(&path, b"kit").expect_err("changed file");
+        }
+    }
+
+    /// H12: an old kit with the right ID but the wrong root cannot restore
+    /// admin access. Do not give the user a replacement for it.
+    #[test]
+    fn replacement_checks_the_old_root_against_the_enrolled_practice() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let old = dir.path().join("old.kit");
+        let new = dir.path().join("new.kit");
+        let pass = "the first passphrase";
+        let practice =
+            init_practice(dir.path(), "Test Surgery", "Reception", pass, &old).expect("init");
+        let mut contents = open_kit_file(&old, pass).expect("open");
+        let mut rng = CoreRng::from_seed([7; 32]);
+        contents.root = crate::crypto::keys::SigningSecret::from_secret(rng.bytes());
+        let other = seal_recovery_kit(contents, pass, &mut rng).expect("seal");
+        let wrong = dir.path().join("wrong.kit");
+        write_private(&wrong, &other.to_cbor()).expect("save");
+        let err = new_recovery_kit(
+            Some(dir.path()),
+            &wrong,
+            pass,
+            &new,
+            "the second passphrase",
+        )
+        .expect_err("wrong root");
+        assert!(err.to_string().contains("wrong root key"), "{err}");
+        assert!(!new.exists());
+
+        // With no local practice, the old kit itself supplies the identity.
+        new_recovery_kit(None, &old, pass, &new, "the second passphrase").expect("offline");
+        let saved = open_kit_file(&new, "the second passphrase").expect("open new");
+        assert_eq!(saved.practice_id.to_hex(), practice.practice_id);
+        assert_eq!(DeviceId(saved.root.public()).to_hex(), practice.root_pub);
     }
 
     /// The name typed at setup is what colleagues see for this computer,
