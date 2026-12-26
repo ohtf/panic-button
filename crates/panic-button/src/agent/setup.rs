@@ -10,8 +10,11 @@ use std::path::{Path, PathBuf};
 
 use crate::core::bootstrap::{new_device_keys, new_practice};
 use crate::core::rng::CoreRng;
+use crate::crypto::CryptoError;
 use crate::crypto::TrustStore;
-use crate::crypto::recovery::{KdfParams, RecoveryContents, check_passphrase, open_kit, seal_kit};
+use crate::crypto::recovery::{
+    KdfParams, RecoveryContents, RecoveryKit, check_passphrase, open_kit, seal_kit,
+};
 use crate::crypto::token::{TokenRequest, create_token};
 use crate::proto::{Cbor, Cert, CertSerial, DeviceId, TokenId};
 use crate::store::Store;
@@ -53,6 +56,10 @@ fn open_store(dir: &Path) -> anyhow::Result<Store> {
     Ok(Store::open(&dir.join("panic-button.db"))?)
 }
 
+/// The signature of [`seal_kit`]. The tests pass one that makes a bad kit.
+type SealKit =
+    fn(&RecoveryContents, &str, [u8; 16], [u8; 24], KdfParams) -> Result<RecoveryKit, CryptoError>;
+
 /// What a new practice needs to be registered elsewhere (for example with
 /// a relay operator).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +93,17 @@ pub fn init_practice(
     passphrase: &str,
     kit_path: &Path,
 ) -> anyhow::Result<NewPractice> {
+    init_practice_with(dir, name, label, passphrase, kit_path, seal_kit)
+}
+
+fn init_practice_with(
+    dir: &Path,
+    name: &str,
+    label: &str,
+    passphrase: &str,
+    kit_path: &Path,
+    seal: SealKit,
+) -> anyhow::Result<NewPractice> {
     check_passphrase(passphrase)?;
     if name.trim().is_empty() {
         bail!("the practice needs a name");
@@ -112,7 +130,7 @@ pub fn init_practice(
         root: np.root,
         created_at: now,
     };
-    let kit = seal_kit(
+    let kit = seal(
         &contents,
         passphrase,
         rng.bytes(),
@@ -146,7 +164,7 @@ pub struct NewKit {
 /// Opens a kit file, with errors in words for staff.
 fn open_kit_file(path: &Path, pass: &str) -> anyhow::Result<RecoveryContents> {
     let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let kit = crate::crypto::recovery::RecoveryKit::from_cbor(&bytes)
+    let kit = RecoveryKit::from_cbor(&bytes)
         .map_err(|_| anyhow::anyhow!("that file is not a Panic Button recovery kit"))?;
     open_kit(&kit, pass)
         .map_err(|_| anyhow::anyhow!("the passphrase does not open this recovery kit"))
@@ -163,6 +181,17 @@ pub fn new_recovery_kit(
     old_pass: &str,
     new_kit: &Path,
     new_pass: &str,
+) -> anyhow::Result<NewKit> {
+    new_recovery_kit_with(dir, old_kit, old_pass, new_kit, new_pass, seal_kit)
+}
+
+fn new_recovery_kit_with(
+    dir: Option<&Path>,
+    old_kit: &Path,
+    old_pass: &str,
+    new_kit: &Path,
+    new_pass: &str,
+    seal: SealKit,
 ) -> anyhow::Result<NewKit> {
     check_passphrase(new_pass)?;
     if new_kit.exists() {
@@ -188,7 +217,7 @@ pub fn new_recovery_kit(
         created_at: wall_now(),
     };
     let mut rng = CoreRng::from_seed(crate::agent::runtime::os_seed()?);
-    let kit = seal_kit(&contents, new_pass, rng.bytes(), rng.bytes(), KdfParams::V1)?;
+    let kit = seal(&contents, new_pass, rng.bytes(), rng.bytes(), KdfParams::V1)?;
     if open_kit(&kit, new_pass)?.root.public() != root_pub {
         bail!("recovery kit check failed");
     }
@@ -543,6 +572,79 @@ mod tests {
             );
         }
         assert!(files > 0);
+    }
+
+    /// A kit the user's passphrase does not open.
+    fn seal_with_another_passphrase(
+        c: &RecoveryContents,
+        _: &str,
+        salt: [u8; 16],
+        nonce: [u8; 24],
+        params: KdfParams,
+    ) -> Result<RecoveryKit, CryptoError> {
+        seal_kit(c, "not what the user typed", salt, nonce, params)
+    }
+
+    /// A kit that opens, but holds another practice's root key.
+    fn seal_another_root(
+        c: &RecoveryContents,
+        pass: &str,
+        salt: [u8; 16],
+        nonce: [u8; 24],
+        params: KdfParams,
+    ) -> Result<RecoveryKit, CryptoError> {
+        let other = RecoveryContents {
+            practice_id: c.practice_id,
+            practice_name: c.practice_name.clone(),
+            root: crate::crypto::keys::SigningSecret::from_secret([7; 32]),
+            created_at: c.created_at,
+        };
+        seal_kit(&other, pass, salt, nonce, params)
+    }
+
+    const BAD_SEALS: [(SealKit, &str); 2] = [
+        (seal_with_another_passphrase, "passphrase"),
+        (seal_another_root, "recovery kit check failed"),
+    ];
+
+    /// SE-25 (`spec/04-security.md`, flow A, step 6): setup stops if the
+    /// passphrase does not open the kit, or the kit does not hold this
+    /// practice's root key. No kit is written and no practice is created, so
+    /// the user can try again.
+    #[test]
+    fn setup_stops_if_the_kit_cannot_be_reopened() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let dir = d.path().join("state");
+        let kit = d.path().join("kit");
+        let pass = "the first passphrase";
+        for (seal, want) in BAD_SEALS {
+            let e = init_practice_with(&dir, "Test Surgery", "Reception", pass, &kit, seal)
+                .expect_err("setup should stop");
+            assert!(e.to_string().contains(want), "{e}");
+            assert!(!kit.exists(), "no kit is left behind");
+            assert!(!is_enrolled(&dir).expect("readable"), "no practice is made");
+        }
+        init_practice(&dir, "Test Surgery", "Reception", pass, &kit).expect("a second try");
+        assert!(is_enrolled(&dir).expect("readable"));
+        assert!(open_kit_file(&kit, pass).is_ok());
+    }
+
+    /// The same check when an admin makes a new kit: a bad one is not
+    /// written, and the old kit still opens.
+    #[test]
+    fn a_new_kit_that_cannot_be_reopened_is_not_written() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let dir = d.path().join("state");
+        let (old, new) = (d.path().join("old.kit"), d.path().join("new.kit"));
+        let (first, second) = ("the first passphrase", "the second passphrase");
+        init_practice(&dir, "Test Surgery", "Reception", first, &old).expect("init");
+        for (seal, want) in BAD_SEALS {
+            let e = new_recovery_kit_with(Some(&dir), &old, first, &new, second, seal)
+                .expect_err("should stop");
+            assert!(e.to_string().contains(want), "{e}");
+            assert!(!new.exists(), "no kit is left behind");
+        }
+        assert!(open_kit_file(&old, first).is_ok());
     }
 
     /// The name typed at setup is what colleagues see for this computer,

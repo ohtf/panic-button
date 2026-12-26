@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-25.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-26.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -172,7 +172,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | SE-22 | Flow A: passphrase at least 12 characters, typed twice, strength meter | `crypto/recovery.rs` `short_passphrase_refused`, `passphrase_strength_rewards_length_and_variety_not_patterns`; `gui:` (typed twice) | Covered. The meter (built 2026-12-10) is advice; it does not block a weak passphrase |
 | SE-23 | Flow A: kit is XChaCha20-Poly1305 under Argon2id (256 MiB, t 3, p 1); file plus printable page with QR code | `crypto/recovery.rs` `round_trip`, `wrong_passphrase_fails`, `weak_params_refused_by_open_kit` | Kit file covered; the printable page is not built |
 | SE-24 | Flow A: the root key is kept on no device | `agent/setup.rs` `the_root_key_is_not_kept_after_setup` | Covered |
-| SE-25 | Flow A: the passphrase is checked to open the kit before continuing | `agent/setup.rs` `practice_then_token` (setup fails otherwise) | Indirect |
+| SE-25 | Flow A: the passphrase is checked to open the kit before continuing | `agent/setup.rs` `setup_stops_if_the_kit_cannot_be_reopened`, `a_new_kit_that_cannot_be_reopened_is_not_written` | Covered for a kit the passphrase does not open and a kit holding another root key, at setup and when making a new kit. The check is on the kit in memory, before it is written; the saved file is not read back |
 | SE-26 | Flow B: token format and prefix; secrets not printed | `proto/token.rs` `string_round_trip`, `rejects_bad_tokens`, `debug_redacts_secrets` | Covered |
 | SE-27 | Flow B: the device self-issues a member cert with the token id | `tests/certs.rs` `token_enrolment_end_to_end` | Covered |
 | SE-28 | Flow B: a device with a stale epoch is sent the current key | `sim:` `s15_token_enrolment_with_stale_epoch` | Covered |
@@ -200,7 +200,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 
 Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers. The app's token default (SE-19) is shorter than the spec's.
 
-Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests), SE-25 (setup stops if the kit cannot be reopened).
+Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests).
 
 ### SE-05 audit gaps
 
