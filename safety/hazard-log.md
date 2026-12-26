@@ -128,7 +128,7 @@ Where the evidence is:
 ### H12 Loss of admin control
 
 - [SE-32](../spec/rule-coverage.md) checks that a member can recover admin access with the practice kit, retain it after reloading the database and be recognised by a peer. The tests also check refusal of a wrong passphrase and a kit from a different practice.
-- Built: warning when there is one admin (GUI run-through); promote a second admin (`promote_member_to_admin`, GUI run-through); recovery kit (`round_trip`, `wrong_passphrase_fails`, `a_recovered_admin_cert_makes_a_member_an_admin`); the root key kept on no computer (`the_root_key_is_not_kept_after_setup`); passphrase strength meter (built 2026-12-10).
+- Built: warning when there is one admin (GUI run-through); promote a second admin (`promote_member_to_admin`, GUI run-through); recovery kit (`round_trip`, `wrong_passphrase_fails`, `a_recovered_admin_cert_makes_a_member_an_admin`); setup stops, and no new kit is written, if the passphrase does not open the kit (`setup_stops_if_the_kit_cannot_be_reopened`, `a_new_kit_that_cannot_be_reopened_is_not_written`); the root key kept on no computer (`the_root_key_is_not_kept_after_setup`); passphrase strength meter (built 2026-12-10).
 - Not built: recovery on a computer outside the practice (Q9); the printable kit page (SE-23).
 
 ### H13 Lost or stolen device keeps access
