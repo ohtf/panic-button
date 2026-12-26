@@ -75,6 +75,8 @@ A token's enroller key can be used to self-issue member certs until the token ex
 5. Wipe the root secret key from memory and disk (zeroize). It is **not** kept on any device.
 6. The user must confirm they have saved the kit, and the app checks the passphrase decrypts it before continuing.
 
+For setup and replacement, the agent opens the encoded kit with the supplied passphrase and checks the practice ID and root public key before writing. It creates a new file, syncs it and reads it back to compare with the checked bytes. Setup commits membership only after the comparison succeeds. When replacing a kit, the agent checks the old kit against the local practice if enrolled. Otherwise the old kit supplies the practice ID and root public key. The old file stays unchanged.
+
 ### B. Token enrolment (managed deployment)
 
 1. An admin creates a token: generate an enroller keypair; the admin issues an enroller cert (expiry per token); bundle:

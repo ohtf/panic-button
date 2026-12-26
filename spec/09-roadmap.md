@@ -25,6 +25,7 @@ Build in this order. Each milestone ends with green CI and a short demo note in 
   - 2026-12-24: kept the enrolment code visible after promotion and clarified which computers lose access when a code leaks (SE-17, SE-18).
   - 2026-12-25: brought forward the next heartbeat for new LAN peers after a restart and loss of broadcast prevented alarm delivery (P1, P9, ADR 0013).
   - 2026-12-25: checked the certificate issued from a recovery kit, refusal of invalid kits and admin access after reloading an enrolled computer's database (SE-32).
+  - 2026-12-26: checked the passphrase, practice ID and root key before writing a recovery kit, then read back the saved file before completing setup or replacement (SE-25).
 
 ### M2 Core and simulator
 
