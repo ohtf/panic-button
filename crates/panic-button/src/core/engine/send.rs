@@ -751,7 +751,7 @@ impl Core {
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
             proto_version: limits::PROTO_VERSION,
             platform: Platform::Other(0),
-            tcp_port: self.cfg.port,
+            tcp_port: self.tcp_port,
             addrs,
             capabilities,
             audio: self.audio.unwrap_or_default(),

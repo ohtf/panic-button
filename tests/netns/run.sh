@@ -7,10 +7,11 @@
 # bridges, with nftables and bridge port isolation shaping what gets through.
 #
 # Usage: tests/netns/run.sh [scenario...]   (default: all)
-# Scenarios: s1 s2 mdns s4 s7 (LAN), s5 s6 s12 s14 (relay and revocation), admin, join
+# Scenarios: s1 s2 mdns s4 s7 (LAN), s5 s5lp s6 s12 s14 (relay and revocation),
+# admin, join, tcp_fallback, tcp_fallback_token
 #
 # Re-executes itself in a private network and mount namespace (as root in
-# CI, or in an unprivileged user namespace where the kernel allows it). Needs ip, nft and the
+# CI, or in an unprivileged user namespace where the kernel allows it). Needs ip, ss, nft and the
 # release binaries (cargo build --release -p panic-button).
 
 set -euo pipefail
@@ -115,13 +116,13 @@ start() {
 
 ctl() { local node=$1; shift; "$CLI" --control-socket "$WORK/$node.sock" "$@"; }
 
-# relay_start NODE: run a relay in that namespace serving the practice
+# relay_start NODE [PORT]: run a relay in that namespace serving the practice
 # (RELAY_PERSIST=true keeps its buffer in SQLite across restarts).
 relay_start() {
-  local node=$1
+  local node=$1 port=${2:-8443}
   mkdir -p "$WORK/relay"
-  printf 'listen = "0.0.0.0:8443"\ndata_dir = "%s"\npersist = %s\n[[tenant]]\npractice_id = "%s"\nroot_pub = "%s"\nname = "netns"\n' \
-    "$WORK/relay" "${RELAY_PERSIST:-false}" "$PRACTICE_ID" "$ROOT_PUB" > "$WORK/relay.toml"
+  printf 'listen = "0.0.0.0:%s"\ndata_dir = "%s"\npersist = %s\n[[tenant]]\npractice_id = "%s"\nroot_pub = "%s"\nname = "netns"\n' \
+    "$port" "$WORK/relay" "${RELAY_PERSIST:-false}" "$PRACTICE_ID" "$ROOT_PUB" > "$WORK/relay.toml"
   ip netns exec "$node" "$RELAY" --config "$WORK/relay.toml" serve >>"$WORK/relay.log" 2>&1 &
   RELAY_PID=$!
   PIDS+=("$RELAY_PID")
@@ -432,6 +433,28 @@ admin() {
   pass "admin: tokens, drill report, token revoke, practice settings, scheduled drill, recovery"
 }
 
+# n2 asks to join. n1 checks the six-digit code and approves the request.
+approve_n2() {
+  ctl n2 ctl join >/dev/null
+  local code req=
+  code=$(ctl n2 --format json ctl join-status | sed -n 's/.*"code": "\([0-9]*\)".*/\1/p')
+  for _ in $(seq 40); do
+    req=$(ctl n1 --format json ctl join-requests | tr -d '\n ')
+    grep -q '"code":"' <<<"$req" && break
+    sleep 0.5
+  done
+  grep -q "\"code\":\"$code\"" <<<"$req" || fail "n1 does not show n2's code $code: $req"
+  local dev
+  dev=$(sed -n 's/.*"device":"\([0-9a-f]*\)".*/\1/p' <<<"$req")
+  ctl n1 ctl approve-join "$dev" >/dev/null
+  local ok=
+  for _ in $(seq 40); do
+    ctl n2 --format json ctl join-status | grep -q '"approved": "Netns Surgery"' && ok=1 && break
+    sleep 0.5
+  done
+  [[ -n $ok ]] || fail "n2 was not approved"
+}
+
 # Joining a running agent that has no practice: by an admin's approval
 # after comparing the six-digit code (flow C), and with an enrolment code.
 join() {
@@ -451,24 +474,7 @@ join() {
     sleep 0.5
   done
   grep -q '"nearby":\[1\]' <<<"$nearby" || fail "n2 does not hear n1: $nearby"
-  ctl n2 ctl join >/dev/null
-  local code req=
-  code=$(ctl n2 --format json ctl join-status | sed -n 's/.*"code": "\([0-9]*\)".*/\1/p')
-  for _ in $(seq 40); do
-    req=$(ctl n1 --format json ctl join-requests | tr -d '\n ')
-    grep -q '"code":"' <<<"$req" && break
-    sleep 0.5
-  done
-  grep -q "\"code\":\"$code\"" <<<"$req" || fail "n1 does not show n2's code $code: $req"
-  local dev
-  dev=$(sed -n 's/.*"device":"\([0-9a-f]*\)".*/\1/p' <<<"$req")
-  ctl n1 ctl approve-join "$dev" >/dev/null
-  local ok=
-  for _ in $(seq 40); do
-    ctl n2 --format json ctl join-status | grep -q '"approved": "Netns Surgery"' && ok=1 && break
-    sleep 0.5
-  done
-  [[ -n $ok ]] || fail "n2 was not approved"
+  approve_n2
   ctl n2 ctl join-confirm >/dev/null || fail "join-confirm refused"
   for n in n1 n2; do expect_level "$n" green 25; done
   raise_and_expect n2 3 n1
@@ -478,8 +484,53 @@ join() {
   pass "join: discovering a practice, by approval code, and enrolling a running agent with a code"
 }
 
+# PR-38, PR-76, H01: n2 has to listen on a different TCP port. Only TCP
+# can carry the large approval. After joining, cut UDP to test alarms too.
+tcp_fallback() {
+  bridge br0
+  attach n1 br0 10.10.0.1/24
+  attach n2 br0 10.10.0.2/24
+  practice n1
+  # Use the relay binary just to occupy TCP. Neither agent connects to it.
+  relay_start n2 "$PORT"
+  ip netns exec n2 ss -Hlnt "sport = :$PORT" | grep -q . || fail "TCP port not occupied"
+  start n1
+  NO_TOKEN=1 start n2
+  wait_ready n1 n2
+  local method=${1:-approval}
+  if [[ $method == token ]]; then
+    ctl n2 ctl enrol --token-file "$WORK/token" >/dev/null || fail "n2 enrol refused"
+  else
+    # More than 1,200 bytes of practice settings, included in the approval.
+    local urls=()
+    for i in $(seq 40); do urls+=(--relay "wss://relay-$i.example.invalid/v1/ws"); done
+    ctl n1 practice settings "${urls[@]}" >/dev/null
+    approve_n2
+    ctl n2 ctl join-confirm >/dev/null || fail "join-confirm refused"
+  fi
+  for n in n1 n2; do expect_level "$n" green 25; done
+  nft add table bridge panic-button
+  nft add chain bridge panic-button filter_forward '{ type filter hook forward priority 0; }'
+  nft add rule bridge panic-button filter_forward ip protocol udp drop
+  raise_and_expect n1 3 n2
+  # In the other direction the receipt must reach n2's fallback listener.
+  raise_and_expect n2 3 n1
+  for _ in $(seq 30); do
+    if ctl n2 --format json ctl alarms | tr -d '\n ' | grep -q "\"alarm_id\":\"$ALARM_ID\"[^}]*\"delivered\":1"; then
+      pass "alarm and receipt on the fallback TCP port after joining by $method"
+      return
+    fi
+    sleep 0.1
+  done
+  fail "n2 did not receive a receipt on its fallback TCP port"
+}
+
+# Token enrolment rebuilds the core while the network keeps running.
+# Use a non-default configured port to catch hard-coded peer defaults.
+tcp_fallback_token() { PORT=48484 tcp_fallback token; }
+
 scenarios=("$@")
-[[ ${#scenarios[@]} -eq 0 ]] && scenarios=(s1 s2 mdns s4 s7 s5 s5lp s6 s12 s14 admin join)
+[[ ${#scenarios[@]} -eq 0 ]] && scenarios=(s1 s2 mdns s4 s7 s5 s5lp s6 s12 s14 admin join tcp_fallback tcp_fallback_token)
 if [[ ${#scenarios[@]} -gt 1 ]]; then
   # Each scenario in a fresh set of namespaces.
   for s in "${scenarios[@]}"; do

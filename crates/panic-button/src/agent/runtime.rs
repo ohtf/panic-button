@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::core::bootstrap::{enrol_with_token_state, new_device_keys};
+use crate::core::config::LocalConfig;
 use crate::core::io::{AlarmView, AudioCmd, Input, Output, UiEvent, UserAction};
 use crate::core::persist::PersistedState;
 use crate::core::rng::CoreRng;
@@ -215,10 +216,20 @@ struct Runtime {
     volume_override: broadcast::Sender<bool>,
     allow_raise: bool,
     audit_failures: u64,
-    local: crate::core::config::LocalConfig,
+    local: LocalConfig,
     /// The latest platform inputs (audio, session, user, interfaces), sent
     /// again to a core rebuilt by `enrol`.
     platform: Vec<Input>,
+}
+
+/// Startup and in-place enrolment use the same running TCP listener.
+fn agent_core(
+    identity: Identity,
+    state: PersistedState,
+    local: &LocalConfig,
+    net: &Net,
+) -> Result<Core, AgentError> {
+    Ok(Core::new(identity, state, local.clone(), os_seed()?).with_tcp_port(net.tcp_port()))
 }
 
 impl Runtime {
@@ -641,8 +652,8 @@ impl Runtime {
         if state.practice.is_none() {
             return Err(RpcError::refused("no practice to join"));
         }
-        let seed = os_seed().map_err(|e| err(&e))?;
-        self.core = Core::new(Identity { keys }, state, self.local.clone(), seed);
+        self.core =
+            agent_core(Identity { keys }, state, &self.local, &self.net).map_err(|e| err(&e))?;
         tracing::info!("core restarted in practice");
         for i in self.platform.clone() {
             self.handle(i);
@@ -717,7 +728,7 @@ pub async fn start(
     let (in_tx, in_rx) = mpsc::channel::<Input>(4096);
     let net = Net::start(
         NetConfig {
-            port: opts.config.port(),
+            port: local.port,
             multicast_group: opts
                 .config
                 .network
@@ -729,14 +740,10 @@ pub async fn start(
         in_tx.clone(),
     )
     .await?;
-    if net.tcp_port() != opts.config.port() {
-        tracing::warn!(
-            "TCP listening on {} rather than {}; peers reach us by UDP",
-            net.tcp_port(),
-            opts.config.port()
-        );
+    if net.tcp_port() != local.port {
+        tracing::info!("advertising fallback TCP port {}", net.tcp_port());
     }
-    let core = Core::new(identity, state, local.clone(), os_seed()?);
+    let core = agent_core(identity, state, &local, &net)?;
     let (auth_tx, auth_rx) = mpsc::channel::<crate::net::relay::AuthRequest>(16);
     let relays = crate::net::relay::RelayClients::start(
         &opts.config.network.relay_urls,

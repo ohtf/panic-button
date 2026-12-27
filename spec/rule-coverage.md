@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-26.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-27.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -80,7 +80,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 |---|---|---|---|
 | PR-36 | UDP socket on the port, joins the multicast group on every interface, TTL 1, bind retried for 30 s | `tests/netns/run.sh` (real sockets, S1, S2); `net/mod.rs` `a_busy_udp_port_is_tried_again` (Linux) | Covered |
 | PR-37 | Broadcast to 255.255.255.255 and each directed broadcast address | `sim:` `s2_multicast_blocked_broadcast_allowed`; netns S2 | Covered |
-| PR-38 | TCP: length-prefixed frames, ephemeral port if busy, advertised in the heartbeat, 64 outbound connections | `net/tcp.rs` `frames_round_trip_over_loopback`, `a_busy_tcp_port_falls_back_to_another`, `outbound_connections_are_limited_to_64`, `a_failed_connect_frees_a_slot_for_a_new_peer` | A new peer receives its frame after a failed connection frees a slot. The listener falls back, but heartbeats still advertise the configured port |
+| PR-38 | TCP: length-prefixed frames, ephemeral port if busy, advertised in the heartbeat, 64 outbound connections | `net/tcp.rs` `frames_round_trip_over_loopback`, `a_busy_tcp_port_falls_back_to_another`, `outbound_connections_are_limited_to_64`, `a_failed_connect_frees_a_slot_for_a_new_peer`; `sim:` `heartbeats_advertise_the_bound_tcp_port`; netns `tcp_fallback`, `tcp_fallback_token` | Heartbeats advertise the bound port, including after in-place enrolment. With UDP blocked, alarms and receipts reach the fallback listener. A failed connection frees a slot for a new peer |
 | PR-39 | mDNS discovery | `tests/netns/run.sh mdns` | Two agents find each other and deliver an alarm with group heartbeats blocked. A third with mDNS off stays red. The test does not inspect individual TXT fields |
 | PR-40 | Seed peers get unicast heartbeats and TCP | `sim:` `s3_unicast_only_with_seed_peer`; `gui:` (three copies on loopback by seed peers) | Covered |
 | PR-41 | Path classes: `lan_group`, `unicast_only`, `relay_only`, indirect | `core/peers.rs` `classes`; `net/udp.rs` `classification` | Covered |
@@ -128,7 +128,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | PR-73 | Unknown enumerated values decode and are kept; unknown roles carry no authority | `tests/messages.rs` `unknown_alarm_kind_survives_as_other`; `tests/certs.rs` `unknown_roles_carry_no_authority` | Covered for alarm kinds and roles |
 | PR-74 | SyncRequest `to`: only the named device answers | `sim:` `relay_sync_replies_and_reverse_requests_follow_the_address_and_digest` | Covered with and without `to` |
 | PR-75 | SyncRequest `alarm_digest`: the responder repairs the other way too | `sim:` `relay_sync_replies_and_reverse_requests_follow_the_address_and_digest`; P4 | Covered for matching and differing digests and a repeated request |
-| PR-76 | JoinRequest `tcp_port`, for an approval too big for a datagram | `sim:` `no_datagram_is_over_1200_bytes` | Indirect. Join requests have the same fallback port problem as PR-38 |
+| PR-76 | JoinRequest `tcp_port`, for an approval too big for a datagram | `sim:` `join_request_routes_a_large_approval_to_the_bound_tcp_port`, `no_datagram_is_over_1200_bytes`; netns `tcp_fallback` | Checks the signed request, the size and destination of the single TCP approval and the received settings with both the default and fallback ports |
 | PR-77 | Token `issuer_chain` | `tests/certs.rs` `token_enrolment_end_to_end`; `sim:` `s15_token_enrolment_with_stale_epoch` | Covered |
 | PR-78 | Alarm digest covers the AlarmRaised and every AlarmEvent | `core/digest.rs` `alarm_digest_is_order_independent` | Covered |
 
@@ -199,8 +199,6 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 ## What is left
 
 Not built: SE-10 alarm priority, SE-23 the printable kit page, PR-62 two amber reasons, SE-37 keychain and Secret Service, SE-34 the end of the grace period on receivers. The app's token default (SE-19) is shorter than the spec's.
-
-Still to check: PR-38 and PR-76 (the fallback TCP port in heartbeats and join requests).
 
 ### SE-05 audit gaps
 

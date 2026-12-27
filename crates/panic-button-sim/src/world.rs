@@ -67,6 +67,8 @@ pub enum UserModel {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeSpec {
     pub segments: Vec<usize>,
+    /// The TCP listener can fall back to a different port. UDP stays on PORT.
+    pub tcp_port: u16,
     /// Wall clock offset from true time, ms.
     pub clock_offset: i64,
     /// Nodes configured as seed peers.
@@ -89,6 +91,7 @@ impl Default for NodeSpec {
     fn default() -> Self {
         NodeSpec {
             segments: vec![0],
+            tcp_port: PORT,
             clock_offset: 0,
             seeds: vec![],
             relays: vec![],
@@ -559,7 +562,8 @@ impl World {
             n.state.clone(),
             n.local.clone(),
             seed,
-        );
+        )
+        .with_tcp_port(self.spec.nodes[i].tcp_port);
         n.core = Some(core);
         n.awake = true;
         n.next_tick = None;
@@ -994,7 +998,7 @@ impl World {
                         self.counters.packets += 1;
                         self.counters.udp += 1;
                         self.bucket();
-                        if let Some((j, dst_seg, src)) = self.route(node, *to.ip(), false) {
+                        if let Some((j, dst_seg, src)) = self.route(node, to, false) {
                             self.deliver_udp(
                                 dst_seg,
                                 j,
@@ -1013,7 +1017,7 @@ impl World {
                 self.counters.packets += 1;
                 self.counters.tcp += 1;
                 self.bucket();
-                if let Some((j, dst_seg, src)) = self.route(node, *to.ip(), true) {
+                if let Some((j, dst_seg, src)) = self.route(node, to, true) {
                     // TCP is reliable: loss shows up as retransmission delay.
                     let mut lat = self.latency(dst_seg);
                     let loss = self.segments[dst_seg].loss_permille;
@@ -1146,15 +1150,21 @@ impl World {
         }
     }
 
-    /// Finds the destination node for an IP and whether the sender can
+    /// Finds the destination listener and whether the sender can
     /// reach it. Returns (node, destination segment, source IP).
-    fn route(&self, from: usize, ip: Ipv4Addr, tcp: bool) -> Option<(usize, usize, Ipv4Addr)> {
-        let (j, dst_seg) = self
-            .nodes
-            .iter()
-            .enumerate()
-            .find_map(|(j, n)| n.ips.iter().find(|(_, a)| *a == ip).map(|(s, _)| (j, *s)))?;
-        if j == from || !self.nodes[j].link_up[dst_seg] {
+    fn route(&self, from: usize, to: SocketAddrV4, tcp: bool) -> Option<(usize, usize, Ipv4Addr)> {
+        let (j, dst_seg) = self.nodes.iter().enumerate().find_map(|(j, n)| {
+            n.ips
+                .iter()
+                .find(|(_, a)| a == to.ip())
+                .map(|(s, _)| (j, *s))
+        })?;
+        let port = if tcp {
+            self.spec.nodes[j].tcp_port
+        } else {
+            PORT
+        };
+        if to.port() != port || j == from || !self.nodes[j].link_up[dst_seg] {
             return None;
         }
         let table = if tcp {
