@@ -10,10 +10,9 @@ use panic_button::core::Input;
 use panic_button::core::io::{DropReason, UdpDest, UserAction};
 use panic_button::core::time::EPOCH_GRACE;
 use panic_button::crypto::{open, verify_signed};
-use panic_button::proto::limits::UDP_MAX;
 use panic_button::proto::{
-    AlarmKind, AlarmRaised, Cbor, CertAnnounce, Envelope, MsgId, Payload, PracticeSettings,
-    SignedMessage, Source, SyncRequest, want,
+    AlarmKind, AlarmRaised, Cbor, CertAnnounce, Envelope, EventKind, MsgId, Payload,
+    PracticeSettings, SignedMessage, Source, SyncRequest, limits::UDP_MAX, want,
 };
 use panic_button_sim::world::{Destination, PORT, World, WorldEvent, WorldSpec};
 
@@ -21,11 +20,19 @@ use super::{WARMUP, attacker, forged, sender_delivered};
 
 /// These scenarios use a single practice and its original group key.
 fn payload(w: &World, bytes: &[u8]) -> Payload {
-    let Envelope::Sealed(env) = Envelope::from_cbor(bytes).expect("envelope") else {
-        panic!("expected a sealed message");
+    let (signed, arrived_open) = match Envelope::from_cbor(bytes).expect("envelope") {
+        Envelope::Sealed(env) => (
+            open(&w.practices[0].group_key, &env).expect("practice key"),
+            false,
+        ),
+        Envelope::Open(env) => (
+            SignedMessage::from_cbor(&env.payload).expect("signed message"),
+            true,
+        ),
     };
-    let signed = open(&w.practices[0].group_key, &env).expect("practice key");
-    verify_signed(&signed, false).expect("signature").payload
+    verify_signed(&signed, arrived_open)
+        .expect("signature")
+        .payload
 }
 
 pub(super) fn request_to(w: &World, source: SocketAddrV4) -> SyncRequest {
@@ -323,57 +330,100 @@ fn copies_in_the_previous_epoch_stop_after_the_grace_period() {
     }
 }
 
-/// PR-76: an approval too big for a datagram goes by TCP to the port in the
-/// join request, not to the admin's own port. The simulator routes TCP by
-/// address alone, so check the destination as well as the enrolment.
+/// PR-38, H01: a peer learns the bound TCP port from the heartbeat and
+/// uses it for alarms and receipts. UDP still uses the configured port.
 #[test]
-fn a_large_approval_goes_to_the_tcp_port_in_the_join_request() {
-    for port in [PORT, PORT + 1] {
+fn heartbeats_advertise_the_bound_tcp_port() {
+    let mut spec = WorldSpec::flat(2, 51);
+    let port = 49152;
+    spec.nodes[1].tcp_port = port;
+    let mut w = World::new(spec);
+    w.watch = vec![1];
+    w.run_until(WARMUP);
+    let advertised = w.watched.iter().find_map(|p| match payload(&w, &p.bytes) {
+        Payload::Heartbeat(h) => Some(h.tcp_port),
+        _ => None,
+    });
+    assert_eq!(advertised, Some(port));
+    assert_eq!(w.core(1).expect("receiver").config().port, PORT);
+
+    w.watch = vec![0];
+    w.watched.clear();
+    let to = SocketAddrV4::new(w.ip(1, 0).expect("receiver"), port);
+    let id = w.raise_now(0).expect("raised");
+    assert!(w.watched.iter().any(|p| {
+        p.dest == Destination::Tcp(to)
+            && matches!(payload(&w, &p.bytes), Payload::AlarmRaised(a) if a.alarm_id == id)
+    }));
+    w.run_for(100);
+
+    // Miss the first receipt. A unicast retry prompts a direct reply to
+    // the origin's listener before the next group resend at 3 s (ADR 0013).
+    let reverse = w.raise_now(1).expect("raise from fallback port");
+    w.at(w.now + 1, WorldEvent::Sleep(1));
+    w.at(w.now + 1_500, WorldEvent::Wake(1));
+    w.run_for(1_400);
+    assert_eq!(sender_delivered(&w, 1, &reverse), 0);
+    w.watched.clear();
+    w.run_for(1_000);
+    assert!(w.watched.iter().any(|p| {
+        p.dest == Destination::Tcp(to)
+            && matches!(payload(&w, &p.bytes), Payload::AlarmEvent(e)
+                if e.alarm_id == reverse && e.event == EventKind::Receipt)
+    }));
+    assert_eq!(sender_delivered(&w, 1, &reverse), 1);
+}
+
+/// PR-76: before its first heartbeat, the joining computer tells the admin
+/// where to send an approval that is too large for a datagram.
+#[test]
+fn join_request_routes_a_large_approval_to_the_bound_tcp_port() {
+    for port in [PORT, 49153] {
         let mut spec = WorldSpec::flat(2, 52);
         spec.nodes[1].enrolled = false;
+        spec.nodes[1].tcp_port = port;
+        spec.nodes[1].seeds = vec![0];
         let mut w = World::new(spec);
-        w.configure(1, |c| c.port = port);
         w.run_until(WARMUP);
-        w.act_now(
-            0,
-            UserAction::PublishSettings(PracticeSettings {
-                seed_peers: Some(
-                    (1..=60)
-                        .map(|i| format!("seed-peer-{i:02}.surgery.example.invalid:47474"))
-                        .collect(),
-                ),
-                ..PracticeSettings::default()
-            }),
-        );
+        let settings = PracticeSettings {
+            seed_peers: Some(
+                (1..=60)
+                    .map(|i| format!("seed-{i}.surgery.invalid:{PORT}"))
+                    .collect(),
+            ),
+            ..Default::default()
+        };
+        w.act_now(0, UserAction::PublishSettings(settings.clone()));
+        w.watch = vec![1];
         w.act_now(
             1,
             UserAction::StartJoin {
                 practice_hint: None,
             },
         );
-        w.run_for(1_000);
+        let admin = SocketAddrV4::new(w.ip(0, 0).expect("admin"), PORT);
+        assert!(w.watched.iter().any(|p| {
+            p.dest == Destination::Udp(UdpDest::Unicast(admin))
+                && matches!(payload(&w, &p.bytes), Payload::JoinRequest(r) if r.tcp_port == Some(port))
+        }));
+        w.run_for(100);
         w.watch = vec![0];
+        w.watched.clear();
         let device = w.device_id(1);
         w.act_now(0, UserAction::ApproveJoin { device });
-        w.run_for(1_000);
-        let approvals: Vec<_> = w
-            .watched
-            .iter()
-            .filter(|p| {
-                let Ok(Envelope::Open(env)) = Envelope::from_cbor(&p.bytes) else {
-                    return false;
-                };
-                let signed = SignedMessage::from_cbor(&env.payload).expect("signed message");
-                let body = verify_signed(&signed, true).expect("signature");
-                matches!(body.payload, Payload::JoinApproval(a) if a.recipient == device)
-            })
-            .map(|p| (p.dest, p.bytes.len() > UDP_MAX))
-            .collect();
-        let addr = SocketAddrV4::new(w.ip(1, 0).expect("joiner address"), port);
-        assert_eq!(approvals, [(Destination::Tcp(addr), true)]);
+        let mut approvals = w.watched.iter().filter(
+            |p| matches!(payload(&w, &p.bytes), Payload::JoinApproval(a) if a.recipient == device),
+        );
+        let approval = approvals.next().expect("approval");
+        assert!(approvals.next().is_none(), "only one approval");
+        assert!(approval.bytes.len() > UDP_MAX);
+        let to = SocketAddrV4::new(w.ip(1, 0).expect("joining computer"), port);
+        assert_eq!(approval.dest, Destination::Tcp(to));
 
+        w.run_for(100);
         w.act_now(1, UserAction::ConfirmJoin);
-        w.run_for(1_000);
-        assert!(w.core(1).expect("joiner").is_enrolled(), "port {port}");
+        let joined = w.core(1).expect("joining computer");
+        assert!(joined.is_enrolled(), "port {port}");
+        assert_eq!(joined.practice_settings().0, settings);
     }
 }

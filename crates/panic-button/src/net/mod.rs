@@ -99,7 +99,7 @@ impl Net {
         })
     }
 
-    /// The TCP port actually bound (advertised in heartbeats).
+    /// The bound TCP port advertised in heartbeats, join requests and mDNS.
     pub fn tcp_port(&self) -> u16 {
         self.tcp.port()
     }

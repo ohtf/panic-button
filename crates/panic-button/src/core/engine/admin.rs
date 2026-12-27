@@ -66,7 +66,7 @@ impl Core {
             label: self.cfg.label.clone(),
             practice_hint: hint,
             code: join_code(&self.me.0, &self.keys.kx_pub()),
-            tcp_port: Some(self.cfg.port),
+            tcp_port: Some(self.tcp_port),
         };
         let body = self.body(wall, Payload::JoinRequest(req));
         let pid = hint.unwrap_or(PracticeId::ANY);

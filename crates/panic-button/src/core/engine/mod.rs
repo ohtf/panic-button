@@ -142,6 +142,8 @@ pub struct Core {
     pub(crate) rng: CoreRng,
     pub(crate) local: LocalConfig,
     pub(crate) cfg: EffectiveConfig,
+    /// This device's TCP listener. UDP and peer defaults still use `cfg.port`.
+    tcp_port: u16,
 
     pub(crate) practice: Option<PracticeInfo>,
     pub(crate) trust: Option<TrustStore>,
@@ -248,6 +250,7 @@ impl Core {
             keys: identity.keys,
             me,
             rng: CoreRng::from_seed(rng_seed),
+            tcp_port: local.port,
             local,
             cfg,
             practice: None,
@@ -313,6 +316,13 @@ impl Core {
             restoring: false,
             out: Vec::new(),
         }
+    }
+
+    /// Advertise the port the runtime actually bound, which may differ from
+    /// the configured port if another program is listening there (PR-38).
+    pub fn with_tcp_port(mut self, port: u16) -> Self {
+        self.tcp_port = port;
+        self
     }
 
     pub fn device_id(&self) -> DeviceId {
