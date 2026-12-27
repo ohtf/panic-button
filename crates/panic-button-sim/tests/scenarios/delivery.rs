@@ -10,8 +10,10 @@ use panic_button::core::Input;
 use panic_button::core::io::{DropReason, UdpDest, UserAction};
 use panic_button::core::time::EPOCH_GRACE;
 use panic_button::crypto::{open, verify_signed};
+use panic_button::proto::limits::UDP_MAX;
 use panic_button::proto::{
-    AlarmKind, AlarmRaised, Cbor, CertAnnounce, Envelope, MsgId, Payload, Source, SyncRequest, want,
+    AlarmKind, AlarmRaised, Cbor, CertAnnounce, Envelope, MsgId, Payload, PracticeSettings,
+    SignedMessage, Source, SyncRequest, want,
 };
 use panic_button_sim::world::{Destination, PORT, World, WorldEvent, WorldSpec};
 
@@ -318,5 +320,60 @@ fn copies_in_the_previous_epoch_stop_after_the_grace_period() {
             }
         }
         assert_eq!(epochs, expected.into_iter().collect(), "key age {age} ms");
+    }
+}
+
+/// PR-76: an approval too big for a datagram goes by TCP to the port in the
+/// join request, not to the admin's own port. The simulator routes TCP by
+/// address alone, so check the destination as well as the enrolment.
+#[test]
+fn a_large_approval_goes_to_the_tcp_port_in_the_join_request() {
+    for port in [PORT, PORT + 1] {
+        let mut spec = WorldSpec::flat(2, 52);
+        spec.nodes[1].enrolled = false;
+        let mut w = World::new(spec);
+        w.configure(1, |c| c.port = port);
+        w.run_until(WARMUP);
+        w.act_now(
+            0,
+            UserAction::PublishSettings(PracticeSettings {
+                seed_peers: Some(
+                    (1..=60)
+                        .map(|i| format!("seed-peer-{i:02}.surgery.example.invalid:47474"))
+                        .collect(),
+                ),
+                ..PracticeSettings::default()
+            }),
+        );
+        w.act_now(
+            1,
+            UserAction::StartJoin {
+                practice_hint: None,
+            },
+        );
+        w.run_for(1_000);
+        w.watch = vec![0];
+        let device = w.device_id(1);
+        w.act_now(0, UserAction::ApproveJoin { device });
+        w.run_for(1_000);
+        let approvals: Vec<_> = w
+            .watched
+            .iter()
+            .filter(|p| {
+                let Ok(Envelope::Open(env)) = Envelope::from_cbor(&p.bytes) else {
+                    return false;
+                };
+                let signed = SignedMessage::from_cbor(&env.payload).expect("signed message");
+                let body = verify_signed(&signed, true).expect("signature");
+                matches!(body.payload, Payload::JoinApproval(a) if a.recipient == device)
+            })
+            .map(|p| (p.dest, p.bytes.len() > UDP_MAX))
+            .collect();
+        let addr = SocketAddrV4::new(w.ip(1, 0).expect("joiner address"), port);
+        assert_eq!(approvals, [(Destination::Tcp(addr), true)]);
+
+        w.act_now(1, UserAction::ConfirmJoin);
+        w.run_for(1_000);
+        assert!(w.core(1).expect("joiner").is_enrolled(), "port {port}");
     }
 }
