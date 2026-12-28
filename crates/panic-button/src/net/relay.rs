@@ -23,6 +23,8 @@
 
 mod lp;
 mod proxy;
+#[cfg(test)]
+mod tls_tests;
 mod ws;
 
 use std::path::Path;

@@ -84,6 +84,7 @@ nix = { version = "0.32", features = ["socket", "uio", "net"] }
 [dev-dependencies]
 hex = "0.4"
 proptest = "1"
+rcgen = "0.14"
 tempfile = "3.27.0"
 
 [package.metadata.dist]
