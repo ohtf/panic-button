@@ -84,7 +84,9 @@ nix = { version = "0.32", features = ["socket", "uio", "net"] }
 [dev-dependencies]
 hex = "0.4"
 proptest = "1"
+rcgen = "0.14.12"
 tempfile = "3.27.0"
+tokio-rustls = { version = "0.26.6", default-features = false }
 
 [package.metadata.dist]
 # One formula with all three programs; the cask "panic-button" is the

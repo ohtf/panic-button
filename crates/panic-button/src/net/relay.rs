@@ -23,6 +23,8 @@
 
 mod lp;
 mod proxy;
+#[cfg(test)]
+mod tls_tests;
 mod ws;
 
 use std::path::Path;
@@ -236,7 +238,7 @@ async fn client(ctx: Ctx, mut out: mpsc::UnboundedReceiver<Vec<u8>>) {
     let mut long_poll_until: Option<Instant> = ctx
         .force_long_poll
         .then(|| Instant::now() + Duration::from_secs(365 * 24 * 3600));
-    let http = match lp::http_client(&ctx) {
+    let http = match lp::http_client_builder(&ctx).build() {
         Ok(h) => Some(h),
         Err(e) => {
             tracing::warn!("relay {}: long-poll unavailable: {e}", ctx.url);

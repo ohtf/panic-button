@@ -22,12 +22,10 @@ use super::{AUTH_TIMEOUT, Ctx, End};
 const POLL_WAIT_S: u64 = 25;
 const POLL_TIMEOUT: Duration = Duration::from_secs(POLL_WAIT_S + 15);
 
-pub(super) fn http_client(ctx: &Ctx) -> Result<reqwest::Client, String> {
+pub(super) fn http_client_builder(ctx: &Ctx) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .tls_backend_preconfigured((*ctx.tls).clone())
         .connect_timeout(AUTH_TIMEOUT)
-        .build()
-        .map_err(|e| e.to_string())
 }
 
 /// `ws://h:p/v1/ws` -> `http://h:p`, `wss://...` -> `https://...`.
