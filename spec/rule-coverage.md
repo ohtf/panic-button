@@ -1,6 +1,6 @@
 # Rule coverage: protocol and security rules to tests
 
-Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-28.
+Every rule in [03-protocol.md](03-protocol.md) and [04-security.md](04-security.md), with the tests that check it (R9). First checked against the code on 2026-11-21. Last updated 2026-12-29.
 
 - **Covered**: a test fails if the rule breaks.
 - **Indirect**: only a broader test (a simulator property or scenario) would notice.
@@ -146,7 +146,7 @@ Tests marked "Windows runner" run in the Installers workflow, not in `s/test`.
 | SE-06 | Stolen laptop: revoke, which rotates the key; the relay drops it | `sim:` `s14_revoke_laptop_during_open_alarm`; `prop:` `p6_revocation`; `relay/state/tests.rs` `admin_revocation_closes_and_refuses_the_device` | Covered |
 | SE-07 | Compromised admin: cascade revocation, recovery from the root | `tests/certs.rs` `cascade_revocation_removes_descendants`; `sim:` `a_recovered_admin_cert_makes_a_member_an_admin` | Covered |
 | SE-08 | The relay never holds group keys | `tests/boundaries.rs` `modules_keep_their_boundaries` (the relay uses `proto` and `crypto` only) | Covered by structure |
-| SE-09 | Relay: TLS, and the device signs a challenge | `relay/state/tests.rs` `members_authenticate_and_forward`, `bad_auth_is_refused`; `net/relay/tls_tests.rs` `se09_a_relay_certificate_from_relay_ca_pem_is_accepted`, `se09_an_untrusted_relay_certificate_is_refused` | Covered for WebSocket and long-poll: a certificate from another CA, for another name or expired is refused before any request is sent. Trust through the system roots is not tested (relay rules are in `06-relay.md`) |
+| SE-09 | Relay: TLS, and the device signs a challenge | `relay/state/tests.rs` `members_authenticate_and_forward`, `bad_auth_is_refused`; `net/relay/tls_tests.rs` `se09_a_relay_certificate_from_relay_ca_pem_is_accepted`, `se09_an_untrusted_relay_certificate_is_refused` | WebSocket and long-poll accept a configured private CA. Both reject an unknown issuer, wrong host or expired certificate during TLS, before HTTP. A certificate error does not trigger long-poll fallback. Trust through system roots remains untested |
 | SE-10 | LAN flooding: cheap tag check first; 200 datagrams a second per source before decryption; bounded queues; alarms before heartbeats | `sim:` `s10_two_practices_on_one_segment`; `net/udp.rs` `at_most_200_datagrams_a_second_from_one_source` | Tag check and per-source limit covered (the limit was built 2026-11-21). Queue bounds not tested. Alarm priority not built: messages are sealed, so their type is unknown until decrypted |
 
 ### Certificate validation

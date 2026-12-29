@@ -4,35 +4,35 @@
 //! Which relay certificates the client accepts (`spec/04-security.md`,
 //! threat table; SE-09), over real TLS on loopback and for both transports.
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::io::{self, Write};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
-use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair, date_time_ymd};
+use rcgen::{
+    BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair, date_time_ymd,
+};
+use rustls::AlertDescription;
 use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
+use tokio_rustls::TlsAcceptor;
 
-use super::{Ctx, End, lp, tls_config, ws};
+use super::{AUTH_TIMEOUT, Ctx, End, LONG_POLL_FOR, lp, tls_config, ws};
 
 type Ca = CertifiedIssuer<'static, KeyPair>;
+const HOST: &str = "127.0.0.1";
 
-/// What the server saw of one connection: the request line, or why TLS
-/// failed.
-type Seen = Result<String, String>;
-
-fn ca() -> Ca {
+fn ca(name: &str) -> Ca {
     let mut p = CertificateParams::default();
+    p.distinguished_name.push(DnType::CommonName, name);
     p.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     CertifiedIssuer::self_signed(p, KeyPair::generate().expect("key")).expect("CA")
 }
 
-/// A relay on loopback with a certificate for `name` from `ca`. It takes
-/// one connection and answers any request with HTTP 503, so a client that
-/// reports a 503 accepted the certificate.
-fn relay(ca: &Ca, name: &str, expired: bool) -> (u16, std::thread::JoinHandle<Seen>) {
+fn relay(ca: &Ca, name: &str, expired: bool) -> TlsAcceptor {
     let key = KeyPair::generate().expect("key");
     let mut p = CertificateParams::new(vec![name.to_owned()]).expect("params");
     if expired {
@@ -49,39 +49,52 @@ fn relay(ca: &Ca, name: &str, expired: bool) -> (u16, std::thread::JoinHandle<Se
         .with_no_client_auth()
         .with_single_cert(vec![cert.der().clone()], key)
         .expect("server config");
-    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = l.local_addr().expect("addr").port();
-    let server = std::thread::spawn(move || {
-        let (tcp, _) = l.accept().expect("accept");
-        tcp.set_read_timeout(Some(Duration::from_secs(10)))
-            .expect("timeout");
-        let conn = rustls::ServerConnection::new(Arc::new(cfg)).expect("connection");
-        let mut s = rustls::StreamOwned::new(conn, tcp);
-        let mut head = Vec::new();
-        let mut b = [0u8; 1];
-        while !head.ends_with(b"\r\n\r\n") {
-            s.read_exact(&mut b).map_err(|e| e.to_string())?;
-            head.push(b[0]);
-        }
-        s.write_all(
-            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )
-        .expect("answer");
-        s.conn.send_close_notify();
-        s.flush().expect("flush");
-        let head = String::from_utf8(head).expect("utf8");
-        Ok(head.lines().next().unwrap_or_default().to_owned())
-    });
-    (port, server)
+    TlsAcceptor::from(Arc::new(cfg))
 }
 
-/// Runs one session against the relay at `localhost:port`.
-async fn session(port: u16, ca_pem: Option<&Path>, long_poll: bool) -> End {
+/// Drain the headers before replying. Fail on EOF or an oversized request.
+async fn request_line(stream: impl AsyncRead + Unpin) -> io::Result<String> {
+    let mut lines = BufReader::new(stream.take(8 * 1024)).lines();
+    let request = lines
+        .next_line()
+        .await?
+        .ok_or(io::ErrorKind::UnexpectedEof)?;
+    while let Some(line) = lines.next_line().await? {
+        if line.is_empty() {
+            return Ok(request);
+        }
+    }
+    Err(io::ErrorKind::UnexpectedEof.into())
+}
+
+/// An alert during the handshake proves the client refused the certificate
+/// before HTTP. Otherwise answer 503 so both clients stop after one request.
+async fn serve(listener: TcpListener, acceptor: TlsAcceptor) -> Result<String, AlertDescription> {
+    let (tcp, _) = listener.accept().await.expect("accept");
+    let mut stream = match acceptor.accept(tcp).await {
+        Ok(stream) => stream,
+        Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()) {
+            Some(rustls::Error::AlertReceived(alert)) => return Err(*alert),
+            _ => panic!("unexpected TLS error: {e}"),
+        },
+    };
+    let request = request_line(&mut stream).await.expect("HTTP request");
+    stream
+        .write_all(
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .expect("answer");
+    stream.flush().await.expect("flush");
+    Ok(request)
+}
+
+async fn session(addr: SocketAddr, ca_pem: Option<&Path>, long_poll: bool) -> End {
     let (inputs, _inputs_rx) = mpsc::channel(8);
     let (auth, _auth_rx) = mpsc::channel(1);
     let ctx = Ctx {
         id: 0,
-        url: format!("wss://localhost:{port}/v1/ws"),
+        url: format!("wss://{addr}/v1/ws"),
         inputs,
         auth,
         tls: tls_config(ca_pem).expect("TLS settings"),
@@ -91,12 +104,30 @@ async fn session(port: u16, ca_pem: Option<&Path>, long_poll: bool) -> End {
     let (_out, mut out_rx) = mpsc::unbounded_channel();
     let mut cursor = None;
     if long_poll {
-        let http = lp::http_client(&ctx).expect("HTTP client");
-        let until = Instant::now() + Duration::from_secs(60);
+        // Keep loopback traffic local even on machines with a system proxy.
+        let http = lp::http_client_builder(&ctx)
+            .no_proxy()
+            .build()
+            .expect("HTTP client");
+        let until = Instant::now() + LONG_POLL_FOR;
         lp::session(&ctx, &http, &mut out_rx, &mut cursor, until).await
     } else {
         ws::session(&ctx, &mut out_rx, &mut cursor).await
     }
+}
+
+async fn exchange(
+    acceptor: TlsAcceptor,
+    ca_pem: Option<&Path>,
+    long_poll: bool,
+) -> (End, Result<String, AlertDescription>) {
+    let listener = TcpListener::bind((HOST, 0)).await.expect("bind");
+    let addr = listener.local_addr().expect("loopback address");
+    timeout(AUTH_TIMEOUT, async {
+        tokio::join!(session(addr, ca_pem, long_poll), serve(listener, acceptor))
+    })
+    .await
+    .expect("loopback TLS exchange timed out")
 }
 
 fn pem_file(ca: &Ca) -> tempfile::NamedTempFile {
@@ -105,32 +136,16 @@ fn pem_file(ca: &Ca) -> tempfile::NamedTempFile {
     f
 }
 
-/// The client gives up during TLS, before it sends any request. That is
-/// `Lost`, never `Upgrade`: an untrusted WebSocket relay is not a reason to
-/// switch to long-poll (`spec/06-relay.md`).
-fn assert_refused(what: &str, end: &End, seen: &Seen) {
-    assert!(
-        matches!(end, End::Lost { why, was_connected: false } if !why.contains("503")),
-        "{what}: {end:?}"
-    );
-    let e = seen.as_ref().expect_err(what);
-    assert!(
-        e.contains("alert"),
-        "{what}: not refused by the client: {e}"
-    );
-}
-
 #[tokio::test]
 async fn se09_a_relay_certificate_from_relay_ca_pem_is_accepted() {
-    let ca = ca();
+    let ca = ca("trusted");
     let pem = pem_file(&ca);
     for long_poll in [false, true] {
-        let (port, server) = relay(&ca, "localhost", false);
-        let end = session(port, Some(pem.path()), long_poll).await;
-        let seen = server.join().expect("server").expect("TLS");
+        let (end, seen) = exchange(relay(&ca, HOST, false), Some(pem.path()), long_poll).await;
+        let seen = seen.expect("TLS");
         if long_poll {
             assert!(
-                matches!(&end, End::Lost { why, .. } if why.contains("503")),
+                matches!(&end, End::Lost { why, was_connected: false } if why.contains("503")),
                 "{end:?}"
             );
             assert_eq!(seen, "POST /v1/lp/auth HTTP/1.1");
@@ -146,25 +161,50 @@ async fn se09_a_relay_certificate_from_relay_ca_pem_is_accepted() {
 
 #[tokio::test]
 async fn se09_an_untrusted_relay_certificate_is_refused() {
-    let (trusted, other) = (ca(), ca());
+    use AlertDescription::{BadCertificate, CertificateExpired, UnknownCA};
+    let (trusted, other) = (ca("trusted"), ca("other"));
     let pem = pem_file(&trusted);
+    let configured = Some(pem.path());
     for long_poll in [false, true] {
-        for (what, issuer, name, expired, ca_pem) in [
-            ("no relay_ca_pem", &trusted, "localhost", false, None),
-            ("another CA", &other, "localhost", false, Some(pem.path())),
+        for (what, server, ca_pem, expected) in [
+            (
+                "no relay_ca_pem",
+                relay(&trusted, HOST, false),
+                None,
+                UnknownCA,
+            ),
+            (
+                "another CA",
+                relay(&other, HOST, false),
+                configured,
+                UnknownCA,
+            ),
             (
                 "another name",
-                &trusted,
-                "relay.example",
-                false,
-                Some(pem.path()),
+                relay(&trusted, "relay.example", false),
+                configured,
+                BadCertificate,
             ),
-            ("expired", &trusted, "localhost", true, Some(pem.path())),
+            (
+                "expired",
+                relay(&trusted, HOST, true),
+                configured,
+                CertificateExpired,
+            ),
         ] {
-            let (port, server) = relay(issuer, name, expired);
-            let end = session(port, ca_pem, long_poll).await;
-            let seen = server.join().expect("server");
-            assert_refused(&format!("{what}, long-poll {long_poll}"), &end, &seen);
+            let (end, seen) = exchange(server, ca_pem, long_poll).await;
+            assert_eq!(seen, Err(expected), "{what}, long-poll {long_poll}");
+            // A TLS failure must not trigger the WebSocket upgrade fallback.
+            assert!(
+                matches!(
+                    end,
+                    End::Lost {
+                        was_connected: false,
+                        ..
+                    }
+                ),
+                "{what}, long-poll {long_poll}: {end:?}"
+            );
         }
     }
 }
