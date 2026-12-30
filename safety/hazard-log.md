@@ -142,7 +142,8 @@ Where the evidence is:
 ### H14 Update breaks interoperability
 
 - Built: unknown message types dropped, unknown keys ignored, other envelope versions dropped and counted (`rule-coverage.md` PR-20, PR-66, PR-67); golden vectors for every message type.
-- Not built: the mixed-version warning in the admin view (versions are in the device data but not shown); a test that version N-1 and N deliver to each other.
+- Built (2026-12-30): the admin's device list warns when any computer last reported a different version from the admin's own, and marks which (`devices_on_another_version_are_flagged`). A computer not heard since the admin's computer started is not marked, because its version is not known.
+- Not built: a test that version N-1 and N deliver to each other.
 
 ### H15 Reliance on Panic Button instead of emergency services
 

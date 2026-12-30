@@ -146,7 +146,7 @@ Tabs: **Status** (status explanation, peers count by path, audio check with a "P
 ### Admin section
 
 - **Coverage:** table per FR-STS-005, sortable and filterable. "Needs attention" filter (amber, red, offline over 1 day during opening hours, near misses over 3 in 24 h).
-- **Devices:** pending join requests (approve or reject with code); device list with rename, set room, make admin, remove (non-cascade), compromised (cascade).
+- **Devices:** pending join requests (approve or reject with code); device list with rename, set room, make admin, remove (non-cascade), compromised (cascade). A notice appears when any computer last reported a different version from this one, and those computers are marked with their version (H14).
 - **Enrolment tokens:** create (expiry, label), copy, save to file, revoke; list of devices per token.
 - **Drills:** run now; weekly schedule; coordinator device; mode; reports with CSV export.
 - **Practice settings:** cue mode, hold time, alarm pattern, relay URLs, seed peers, opening hours, drill settings.

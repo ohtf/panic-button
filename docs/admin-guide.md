@@ -68,6 +68,8 @@ To run one every week, open Practice settings, choose a day and time under Weekl
 
 The Devices list on the Admin tab shows each computer's status and when it was last heard. Click Needs attention to see only the ones with a problem.
 
+If some computers run a different version of Panic Button from yours, a notice above the list says so and each of them is marked "Different version". This can happen while an update is being rolled out. If it lasts, update every computer to the same version, or ask your IT provider to. A computer that has not been heard since yours started is not marked, because its version is not known.
+
 | Message | What it means | What to do |
 |---|---|---|
 | No other devices reachable | This computer cannot reach any other. Its alarms will not get through. | Check it is on the practice network. If it is on Wi-Fi, try a cable. If it persists, ask your IT provider whether the network blocks Panic Button (port 47474). |

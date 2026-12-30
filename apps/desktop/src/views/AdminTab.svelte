@@ -122,6 +122,7 @@ enrolment codes, and test alarms with their reports.
   const attention = (d: Device) =>
     !d.this_device && (d.status !== "green" || d.last_heard_ms === null || d.last_heard_ms > DAY);
   const shown = $derived(filter === "all" ? devices : devices.filter(attention));
+  const ownVersion = $derived(devices.find((d) => d.this_device)?.app_version);
   const tokenOf = (id: string | null) => tokens.find((t) => t.token_id === id)?.label;
   let practiceName = $state("");
   // Names anyone could guess, for the passphrase strength meter.
@@ -304,6 +305,13 @@ enrolment codes, and test alarms with their reports.
   </p>
 {/if}
 
+{#if devices.some((d) => d.version_differs)}
+  <p class="notice" role="status">
+    Some computers run a different version of Panic Button from this one ({ownVersion}). Choose All below to see which.
+    Update every computer to the same version.
+  </p>
+{/if}
+
 <section>
   <div class="head">
     <h2>Devices ({devices.length})</h2>
@@ -341,6 +349,7 @@ enrolment codes, and test alarms with their reports.
               {#if d.token_id && tokenOf(d.token_id)}<br /><span class="muted small"
                   >Joined with "{tokenOf(d.token_id)}"</span
                 >{/if}
+              {#if d.version_differs}<br /><span class="small">Different version: {d.app_version}</span>{/if}
             </td>
             <td>
               {d.room || "-"}

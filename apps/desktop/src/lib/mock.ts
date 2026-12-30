@@ -236,6 +236,8 @@ export const mock = {
             path: null,
             last_heard_ms: null,
             status: "green",
+            app_version: "0.1.0",
+            version_differs: false,
           },
           ...peers.map((p, i) => ({
             device: p.device,
@@ -253,6 +255,9 @@ export const mock = {
             path: p.path,
             last_heard_ms: p.last_heard_ms,
             status: "green",
+            // One computer missed an update, so the warning can be seen.
+            app_version: scenario === "amber" && i === 2 ? "0.0.9" : p.app_version,
+            version_differs: scenario === "amber" && i === 2,
           })),
           {
             device: "9".repeat(64),
@@ -269,6 +274,8 @@ export const mock = {
             path: null,
             last_heard_ms: null,
             status: null,
+            app_version: null,
+            version_differs: false,
           },
         ];
       case "audit.export":

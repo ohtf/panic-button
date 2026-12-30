@@ -68,6 +68,10 @@ export interface Device {
   path: Peer["path"] | null;
   last_heard_ms: number | null;
   status: Level | null;
+  /** Last reported; null if not heard since this computer started. */
+  app_version: string | null;
+  /** Reported, and not the version this computer runs. */
+  version_differs: boolean;
 }
 
 export interface Token {
