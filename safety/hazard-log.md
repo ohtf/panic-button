@@ -142,7 +142,9 @@ Where the evidence is:
 ### H14 Update breaks interoperability
 
 - Built: unknown message types dropped, unknown keys ignored, other envelope versions dropped and counted (`rule-coverage.md` PR-20, PR-66, PR-67); golden vectors for every message type.
-- Not built: the mixed-version warning in the admin view (versions are in the device data but not shown); a test that version N-1 and N deliver to each other.
+- Built (2026-12-31): the admin's device list warns when a computer last reported a different version from the admin's own. "Needs attention" includes these computers even when connected. Missing, blank or forgotten reports are marked unknown and cannot establish compatibility. `devices_on_another_version_are_flagged` checks the comparison, updates and expiry. `tests/gui/runthrough.py` checks the matching case on three computers.
+- Manual check (2026-12-31): in isolated Linux network namespaces, the admin agent from #43 (0.2.1) flagged a peer built from tag `v0.2.0`. Both received an alarm from the other. The flag cleared after upgrading the peer in place. Both builds used protocol version 1.
+- Not built: a delivery test between protocol versions N-1 and N (NFR-COMP-001).
 
 ### H15 Reliance on Panic Button instead of emergency services
 

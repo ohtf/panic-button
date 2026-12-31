@@ -46,6 +46,11 @@ fn class(c: PeerClass) -> &'static str {
     }
 }
 
+fn reported_version(hb: &crate::proto::Heartbeat) -> Option<&str> {
+    let version = hb.app_version.trim();
+    (!version.is_empty()).then_some(version)
+}
+
 pub fn peers(core: &Core, now: Mono, wall: u64) -> Value {
     let member = |d| core.trust().is_some_and(|t| t.is_member(d, wall));
     Value::Array(
@@ -62,7 +67,7 @@ pub fn peers(core: &Core, now: Mono, wall: u64) -> Value {
                     "user": hb.map(|h| h.user_display.clone()),
                     "path": class(p.class(now)),
                     "last_heard_ms": p.last_heard().map(|t| now.since(t)),
-                    "app_version": hb.map(|h| h.app_version.clone()),
+                    "app_version": hb.and_then(reported_version),
                     "audio_ok": p.audio().map(|a| a.ok()),
                 })
             })
@@ -186,6 +191,9 @@ fn role(r: Role) -> &'static str {
     }
 }
 
+/// The version this computer runs, as its heartbeats report it.
+const OWN_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Every device with a valid cert (members and admins), whether or not it
 /// has been heard, with what is known of it.
 pub fn devices(core: &Core, now: Mono, wall: u64) -> Value {
@@ -215,6 +223,13 @@ pub fn devices(core: &Core, now: Mono, wall: u64) -> Value {
         // A change this admin made that the device has not confirmed yet
         // (it may be off, or have its room set by its IT configuration).
         let pending = core.pending_settings(&d);
+        // This computer's version is always known, so versions are mixed
+        // exactly when some other computer's differs from it (H14).
+        let app_version = if d == me {
+            Some(OWN_VERSION)
+        } else {
+            hb.and_then(reported_version)
+        };
         out.push(json!({
             "device": d.to_hex(),
             "device_short": d.short(),
@@ -230,6 +245,8 @@ pub fn devices(core: &Core, now: Mono, wall: u64) -> Value {
             "path": peer.map(|p| class(p.class(now))),
             "last_heard_ms": peer.and_then(|p| p.last_heard()).map(|t| now.since(t)),
             "status": peer.and_then(|p| p.status()).map(level),
+            "app_version": app_version,
+            "version_differs": app_version.is_some_and(|v| v != OWN_VERSION),
         }));
     }
     Value::Array(out)
@@ -646,6 +663,97 @@ mod tests {
                 assert_eq!(entry["enrolled_at"], JOINED);
             }
         }
+    }
+
+    fn heartbeat_from_version(app_version: &str) -> crate::proto::Heartbeat {
+        crate::proto::Heartbeat {
+            label: "Room".into(),
+            room: "Room".into(),
+            user_display: String::new(),
+            app_version: app_version.into(),
+            proto_version: crate::proto::limits::PROTO_VERSION,
+            platform: crate::proto::Platform::Other(0),
+            tcp_port: 47474,
+            addrs: vec![],
+            capabilities: 0,
+            audio: Default::default(),
+            session: crate::proto::SessionState::Active,
+            status: StatusLevel::Green,
+            cert_serial: Default::default(),
+            epoch: 0,
+            alarm_digest: [0; 16],
+            state_digest: [0; 16],
+            near_miss_24h: 0,
+            uptime_s: 0,
+        }
+    }
+
+    /// H14: the device list flags computers on another version, older or
+    /// newer, and never guesses about one it has not heard.
+    #[test]
+    fn devices_on_another_version_are_flagged() {
+        use crate::core::bootstrap::new_device_keys;
+        let mut rng = crate::core::rng::CoreRng::from_seed([22; 32]);
+        let [same, older, newer, unheard] = [(); 4].map(|()| new_device_keys(&mut rng));
+        let mut core = practice_with_codes(&[(
+            ROLLOUT,
+            "IT rollout",
+            &[
+                (&same, "Same"),
+                (&older, "Older"),
+                (&newer, "Newer"),
+                (&unheard, "Unheard"),
+            ],
+        )]);
+        let check =
+            |rows: &Value, id: crate::proto::DeviceId, version: Option<&str>, differs: bool| {
+                let r = row(rows, "device", &id.to_hex());
+                assert_eq!(r.get("app_version"), Some(&json!(version)));
+                assert_eq!(r["version_differs"], differs);
+            };
+
+        for (keys, version) in [(&same, OWN_VERSION), (&older, "0.0.1"), (&newer, "999.0.0")] {
+            core.peers.heard(
+                keys.device_id(),
+                crate::proto::PathKind::Broadcast,
+                None,
+                Mono::ZERO,
+                JOINED,
+            );
+            core.peers
+                .heartbeat(keys.device_id(), heartbeat_from_version(version));
+        }
+        let rows = devices(&core, Mono::ZERO, JOINED);
+        check(&rows, core.device_id(), Some(OWN_VERSION), false);
+        check(&rows, same.device_id(), Some(OWN_VERSION), false);
+        check(&rows, older.device_id(), Some("0.0.1"), true);
+        check(&rows, newer.device_id(), Some("999.0.0"), true);
+        check(&rows, unheard.device_id(), None, false);
+
+        // An update clears the flag. A blank report isn't evidence of a mismatch.
+        core.peers
+            .heartbeat(older.device_id(), heartbeat_from_version(OWN_VERSION));
+        core.peers
+            .heartbeat(unheard.device_id(), heartbeat_from_version("  "));
+        let rows = devices(&core, Mono::ZERO, JOINED);
+        check(&rows, older.device_id(), Some(OWN_VERSION), false);
+        check(&rows, unheard.device_id(), None, false);
+        check(&rows, newer.device_id(), Some("999.0.0"), true);
+
+        // The device certificate outlives the cached heartbeat.
+        let keep = crate::core::time::PEER_FORGET;
+        core.peers.prune(JOINED + keep);
+        let rows = devices(&core, Mono(keep), JOINED + keep);
+        check(&rows, newer.device_id(), Some("999.0.0"), true);
+        core.peers.prune(JOINED + keep + 1);
+        let rows = devices(&core, Mono(keep + 1), JOINED + keep + 1);
+        check(&rows, newer.device_id(), None, false);
+        assert!(
+            rows.as_array()
+                .expect("devices")
+                .iter()
+                .all(|r| r["version_differs"] == false)
+        );
     }
 
     /// H13, ADR 0012: a cascade revokes only the access the code granted.

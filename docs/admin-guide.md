@@ -68,6 +68,10 @@ To run one every week, open Practice settings, choose a day and time under Weekl
 
 The Devices list on the Admin tab shows each computer's status and when it was last heard. Click Needs attention to see only the ones with a problem.
 
+The list shows the last version of Panic Button each computer reported. **Needs attention** includes computers marked "Different version", even when their connection is green. This can happen during an update. Check for updates on all computers, including yours, or ask your IT provider to do so.
+
+"Version unknown" means no version is available, for example after you restart Panic Button or when a computer has been offline for more than a week. It does not mean the versions differ.
+
 | Message | What it means | What to do |
 |---|---|---|
 | No other devices reachable | This computer cannot reach any other. Its alarms will not get through. | Check it is on the practice network. If it is on Wi-Fi, try a cable. If it persists, ask your IT provider whether the network blocks Panic Button (port 47474). |
