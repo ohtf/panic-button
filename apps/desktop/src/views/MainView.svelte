@@ -360,6 +360,13 @@ settings, admin and about; or first run if this computer is not set up.
     gap: 4px;
   }
 
+  @media (max-width: 640px) {
+    header,
+    nav {
+      flex-wrap: wrap;
+    }
+  }
+
   nav button {
     min-height: 36px;
     padding: 0 14px;

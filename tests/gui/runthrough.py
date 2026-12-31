@@ -307,8 +307,19 @@ def run(a, b, c):
     tab(a, "History")
     a.wait_text("main", "Consulting Room 4", 10)
 
-    # A test alarm from A's Admin tab.
+    # H14: wait for all three versions before checking for a false warning.
     tab(a, "Admin")
+
+    def same_versions():
+        versions = a.on("main").js(
+            "return Array.from(document.querySelectorAll('td .version'), v => v.innerText.trim())")
+        return (len(versions) == 3 and len(set(versions)) == 1
+                and versions[0].startswith("Version ") and versions[0] != "Version unknown")
+
+    check("A shows the same version on all three computers", until(same_versions, 30, None))
+    check("matching versions need no warning", "reported a different version" not in a.on("main").text())
+
+    # A test alarm from A's Admin tab.
     a.on("main").button("Run a test alarm now")
     # The notice shows for 10 seconds, so watch both at once.
     seen = set()

@@ -118,10 +118,15 @@ enrolment codes, and test alarms with their reports.
   }
 
   const DAY = 86_400_000;
-  // "Needs attention": not green, or not heard recently (FR-STS-005).
-  const attention = (d: Device) =>
-    !d.this_device && (d.status !== "green" || d.last_heard_ms === null || d.last_heard_ms > DAY);
-  const shown = $derived(filter === "all" ? devices : devices.filter(attention));
+  // A reachable computer can still need an update (FR-STS-005, H14).
+  const attention = $derived(
+    devices.filter(
+      (d) =>
+        !d.this_device &&
+        (d.version_differs || d.status !== "green" || d.last_heard_ms === null || d.last_heard_ms > DAY),
+    ),
+  );
+  const shown = $derived(filter === "all" ? devices : attention);
   const ownVersion = $derived(devices.find((d) => d.this_device)?.app_version);
   const tokenOf = (id: string | null) => tokens.find((t) => t.token_id === id)?.label;
   let practiceName = $state("");
@@ -154,7 +159,7 @@ enrolment codes, and test alarms with their reports.
 
   function heard(d: Device): string {
     if (d.this_device) return "This computer";
-    if (d.last_heard_ms === null) return "Not heard since this computer started";
+    if (d.last_heard_ms === null) return "No contact recorded";
     if (d.last_heard_ms < 60_000) return "Just now";
     return `${Math.round(d.last_heard_ms / 60_000)} min ago`;
   }
@@ -307,8 +312,8 @@ enrolment codes, and test alarms with their reports.
 
 {#if devices.some((d) => d.version_differs)}
   <p class="notice" role="status">
-    Some computers run a different version of Panic Button from this one ({ownVersion}). Choose All below to see which.
-    Update every computer to the same version.
+    This computer runs Panic Button {ownVersion}. At least one other computer last reported a different version. Check
+    for updates on all computers, including this one.
   </p>
 {/if}
 
@@ -322,7 +327,7 @@ enrolment codes, and test alarms with their reports.
         aria-pressed={filter === "attention"}
         onclick={() => (filter = "attention")}
       >
-        Needs attention ({devices.filter(attention).length})
+        Needs attention ({attention.length})
       </button>
     </div>
   </div>
@@ -349,7 +354,11 @@ enrolment codes, and test alarms with their reports.
               {#if d.token_id && tokenOf(d.token_id)}<br /><span class="muted small"
                   >Joined with "{tokenOf(d.token_id)}"</span
                 >{/if}
-              {#if d.version_differs}<br /><span class="small">Different version: {d.app_version}</span>{/if}
+              <br /><span class="small version" class:warn={d.version_differs} class:muted={!d.version_differs}>
+                {#if d.version_differs}Different version: {d.app_version}
+                {:else if d.app_version}Version {d.app_version}
+                {:else}Version unknown{/if}
+              </span>
             </td>
             <td>
               {d.room || "-"}
@@ -649,6 +658,8 @@ enrolment codes, and test alarms with their reports.
   }
 
   section {
+    /* Keep wide tables from pushing the warning off screen at high zoom. */
+    overflow-x: auto;
     background: var(--paper);
     border: 1px solid var(--line);
     border-radius: 10px;
@@ -693,6 +704,11 @@ enrolment codes, and test alarms with their reports.
   .seg button.on {
     background: var(--action-blue);
     color: var(--paper);
+  }
+
+  .seg button:focus-visible {
+    outline-color: currentColor;
+    outline-offset: -4px;
   }
 
   table {
@@ -779,6 +795,10 @@ enrolment codes, and test alarms with their reports.
 
   .small {
     font-size: 13px;
+  }
+
+  .version {
+    overflow-wrap: anywhere;
   }
 
   .warn {

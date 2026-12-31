@@ -10,6 +10,7 @@ import type { Alarm, PanicButtonEvent, Peer, Status } from "./types";
 type Listener = (p: unknown) => void;
 
 const scenario = new URLSearchParams(location.search).get("mock") ?? "idle";
+const appVersion = "0.1.0";
 const listeners = new Map<string, Set<Listener>>();
 const now = Date.now();
 
@@ -113,7 +114,7 @@ const peers: Peer[] = [
   user,
   path: path as Peer["path"],
   last_heard_ms: 1200 + i * 700,
-  app_version: "0.1.0",
+  app_version: scenario === "amber" && i === 2 ? "0.0.9" : appVersion,
   audio_ok: true,
 }));
 
@@ -156,7 +157,7 @@ export const mock = {
         return {
           enrolled: scenario !== "firstrun",
           running: scenario !== "firstrun",
-          version: "0.1.0",
+          version: appVersion,
           data_dir: "~/.local/share/panic-button",
           allow_quit: true,
           audio_ok: true,
@@ -236,7 +237,7 @@ export const mock = {
             path: null,
             last_heard_ms: null,
             status: "green",
-            app_version: "0.1.0",
+            app_version: appVersion,
             version_differs: false,
           },
           ...peers.map((p, i) => ({
@@ -255,9 +256,8 @@ export const mock = {
             path: p.path,
             last_heard_ms: p.last_heard_ms,
             status: "green",
-            // One computer missed an update, so the warning can be seen.
-            app_version: scenario === "amber" && i === 2 ? "0.0.9" : p.app_version,
-            version_differs: scenario === "amber" && i === 2,
+            app_version: p.app_version,
+            version_differs: p.app_version !== null && p.app_version !== appVersion,
           })),
           {
             device: "9".repeat(64),

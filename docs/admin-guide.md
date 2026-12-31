@@ -68,7 +68,9 @@ To run one every week, open Practice settings, choose a day and time under Weekl
 
 The Devices list on the Admin tab shows each computer's status and when it was last heard. Click Needs attention to see only the ones with a problem.
 
-If some computers run a different version of Panic Button from yours, a notice above the list says so and each of them is marked "Different version". This can happen while an update is being rolled out. If it lasts, update every computer to the same version, or ask your IT provider to. A computer that has not been heard since yours started is not marked, because its version is not known.
+The list shows the last version of Panic Button each computer reported. **Needs attention** includes computers marked "Different version", even when their connection is green. This can happen during an update. Check for updates on all computers, including yours, or ask your IT provider to do so.
+
+"Version unknown" means no version is available, for example after you restart Panic Button or when a computer has been offline for more than a week. It does not mean the versions differ.
 
 | Message | What it means | What to do |
 |---|---|---|

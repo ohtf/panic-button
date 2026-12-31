@@ -46,6 +46,11 @@ fn class(c: PeerClass) -> &'static str {
     }
 }
 
+fn reported_version(hb: &crate::proto::Heartbeat) -> Option<&str> {
+    let version = hb.app_version.trim();
+    (!version.is_empty()).then_some(version)
+}
+
 pub fn peers(core: &Core, now: Mono, wall: u64) -> Value {
     let member = |d| core.trust().is_some_and(|t| t.is_member(d, wall));
     Value::Array(
@@ -62,7 +67,7 @@ pub fn peers(core: &Core, now: Mono, wall: u64) -> Value {
                     "user": hb.map(|h| h.user_display.clone()),
                     "path": class(p.class(now)),
                     "last_heard_ms": p.last_heard().map(|t| now.since(t)),
-                    "app_version": hb.map(|h| h.app_version.clone()),
+                    "app_version": hb.and_then(reported_version),
                     "audio_ok": p.audio().map(|a| a.ok()),
                 })
             })
@@ -223,7 +228,7 @@ pub fn devices(core: &Core, now: Mono, wall: u64) -> Value {
         let app_version = if d == me {
             Some(OWN_VERSION)
         } else {
-            hb.map(|h| h.app_version.as_str())
+            hb.and_then(reported_version)
         };
         out.push(json!({
             "device": d.to_hex(),
@@ -700,28 +705,55 @@ mod tests {
                 (&unheard, "Unheard"),
             ],
         )]);
-        let check = |core: &Core, id: crate::proto::DeviceId, version: Value, differs: bool| {
-            let rows = devices(core, Mono::ZERO, JOINED);
-            let r = row(&rows, "device", &id.to_hex());
-            assert_eq!(r.get("app_version"), Some(&version));
-            assert_eq!(r["version_differs"], differs);
-        };
-        let own = env!("CARGO_PKG_VERSION");
+        let check =
+            |rows: &Value, id: crate::proto::DeviceId, version: Option<&str>, differs: bool| {
+                let r = row(rows, "device", &id.to_hex());
+                assert_eq!(r.get("app_version"), Some(&json!(version)));
+                assert_eq!(r["version_differs"], differs);
+            };
 
-        for (keys, version) in [(&same, own), (&older, "0.0.1"), (&newer, "999.0.0")] {
+        for (keys, version) in [(&same, OWN_VERSION), (&older, "0.0.1"), (&newer, "999.0.0")] {
+            core.peers.heard(
+                keys.device_id(),
+                crate::proto::PathKind::Broadcast,
+                None,
+                Mono::ZERO,
+                JOINED,
+            );
             core.peers
                 .heartbeat(keys.device_id(), heartbeat_from_version(version));
         }
-        check(&core, core.device_id(), json!(own), false);
-        check(&core, same.device_id(), json!(own), false);
-        check(&core, older.device_id(), json!("0.0.1"), true);
-        check(&core, newer.device_id(), json!("999.0.0"), true);
-        check(&core, unheard.device_id(), Value::Null, false);
+        let rows = devices(&core, Mono::ZERO, JOINED);
+        check(&rows, core.device_id(), Some(OWN_VERSION), false);
+        check(&rows, same.device_id(), Some(OWN_VERSION), false);
+        check(&rows, older.device_id(), Some("0.0.1"), true);
+        check(&rows, newer.device_id(), Some("999.0.0"), true);
+        check(&rows, unheard.device_id(), None, false);
 
-        // The flag clears once the computer is updated.
+        // An update clears the flag. A blank report isn't evidence of a mismatch.
         core.peers
-            .heartbeat(older.device_id(), heartbeat_from_version(own));
-        check(&core, older.device_id(), json!(own), false);
+            .heartbeat(older.device_id(), heartbeat_from_version(OWN_VERSION));
+        core.peers
+            .heartbeat(unheard.device_id(), heartbeat_from_version("  "));
+        let rows = devices(&core, Mono::ZERO, JOINED);
+        check(&rows, older.device_id(), Some(OWN_VERSION), false);
+        check(&rows, unheard.device_id(), None, false);
+        check(&rows, newer.device_id(), Some("999.0.0"), true);
+
+        // The device certificate outlives the cached heartbeat.
+        let keep = crate::core::time::PEER_FORGET;
+        core.peers.prune(JOINED + keep);
+        let rows = devices(&core, Mono(keep), JOINED + keep);
+        check(&rows, newer.device_id(), Some("999.0.0"), true);
+        core.peers.prune(JOINED + keep + 1);
+        let rows = devices(&core, Mono(keep + 1), JOINED + keep + 1);
+        check(&rows, newer.device_id(), None, false);
+        assert!(
+            rows.as_array()
+                .expect("devices")
+                .iter()
+                .all(|r| r["version_differs"] == false)
+        );
     }
 
     /// H13, ADR 0012: a cascade revokes only the access the code granted.
