@@ -216,7 +216,11 @@ impl Core {
         next.assigned_at = next.assigned_at.max(at);
         self.persist(PersistOp::SetOwnSettings(next.to_cbor()));
         self.own_settings = Some(next);
+        let old_room = self.cfg.room.clone();
         self.recompute_config();
+        if self.cfg.room != old_room {
+            self.ui(UiEvent::RoomChanged(self.cfg.room.clone()));
+        }
         if let Some(by) = by {
             self.log(AuditEvent::DeviceSettingsAssigned { by });
         }

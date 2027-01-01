@@ -166,6 +166,7 @@ export type PanicButtonEvent =
       direct: number;
       via_relay: number;
     }
+  | { type: "room_changed"; room: string }
   | { type: "hold_progress"; fraction: number }
   | { type: "hold_ended" }
   | { type: "near_miss"; duration_ms: number }

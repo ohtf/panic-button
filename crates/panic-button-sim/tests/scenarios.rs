@@ -715,6 +715,60 @@ fn admin_assigns_label_and_room() {
     assert_eq!(heard(&w, 0, 2).1, "Room 2");
 }
 
+/// H09: a device announces its own room change, so the tray never shows an old
+/// room. It says nothing when the room stays the same or is locked.
+#[test]
+fn h09_room_changes_are_announced_on_the_device() {
+    let mut w = World::new(WorldSpec::flat(3, 23));
+    w.run_until(WARMUP);
+    let rooms = |w: &World, node: usize| -> Vec<String> {
+        w.ui_events(node)
+            .filter_map(|(_, e)| match e {
+                UiEvent::RoomChanged(r) => Some(r.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let assign = |w: &mut World, node: usize, label: Option<&str>, room: Option<&str>| {
+        let device = w.device_id(node);
+        w.act_now(
+            0,
+            UserAction::AssignDeviceSettings {
+                device,
+                label: label.map(Into::into),
+                room: room.map(Into::into),
+            },
+        );
+        w.run_for(25_000);
+    };
+    assign(&mut w, 1, None, Some("Consulting Room 4"));
+    assert_eq!(rooms(&w, 1), ["Consulting Room 4"]);
+    assert!(rooms(&w, 0).is_empty(), "only the device that moved");
+
+    // A new name alone, or the same room again, is not a room change.
+    assign(&mut w, 1, Some("ROOM4-PC"), None);
+    assign(&mut w, 1, None, Some("Consulting Room 4"));
+    assert_eq!(rooms(&w, 1).len(), 1);
+
+    w.act_now(
+        1,
+        UserAction::SetOwnSettings {
+            label: None,
+            room: Some("Room 2".into()),
+        },
+    );
+    assert_eq!(rooms(&w, 1), ["Consulting Room 4", "Room 2"]);
+
+    w.configure(2, |l| {
+        l.room = "Reception".into();
+        l.room_locked = true;
+    });
+    let before = rooms(&w, 2).len();
+    assign(&mut w, 2, None, Some("Elsewhere"));
+    assert_eq!(w.core(2).expect("core").config().room, "Reception");
+    assert_eq!(rooms(&w, 2).len(), before);
+}
+
 fn join_codes(w: &World, node: usize) -> Vec<String> {
     w.ui_events(node)
         .filter_map(|(_, e)| match e {

@@ -114,7 +114,10 @@ Where the evidence is:
 ### H09 Wrong location shown
 
 - Built: room asked at first run (GUI run-through); room in Settings; rooms in the admin's device list, with changes shown as "Changing to" until the computer confirms; the person's name in the alert (or, with `user_display_source = room_only`, the computer's name).
-- Not built: the room in the tray menu (`spec/05-desktop-agent.md`); confirming the room at sign-in (post-v1).
+- Built (2027-01-01): the tray menu shows this computer's room, or "not set", and follows changes by the person or an admin. `h09_room_changes_are_announced_on_the_device` checks the change event. `h09_the_tray_shows_the_room` checks the text.
+- Manual check (2027-01-01): in the Linux app, the menu exported over D-Bus showed a room with `&` and `_` correctly after a change, and was disabled when configuration set the room.
+- Not yet shown: the tray menu on a real Linux, Windows or macOS desktop (R33).
+- Not built: confirming the room at sign-in (post-v1).
 
 ### H10 Remote session users unprotected
 

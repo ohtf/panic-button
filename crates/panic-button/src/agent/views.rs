@@ -148,6 +148,7 @@ pub fn ui_event(e: &UiEvent) -> Value {
             "direct": st.direct,
             "via_relay": st.via_relay,
         }),
+        UiEvent::RoomChanged(room) => json!({"type": "room_changed", "room": room}),
         UiEvent::HoldProgress { fraction_permille } => {
             json!({"type": "hold_progress", "fraction": f64::from(*fraction_permille) / 1000.0})
         }

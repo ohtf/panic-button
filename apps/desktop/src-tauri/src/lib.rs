@@ -152,12 +152,16 @@ async fn pump_events(app: AppHandle, h: AgentHandle) {
                     UiEvent::JoinRequested { .. } => windows::show_main(&app),
                     _ => {}
                 }
-                if matches!(e, UiEvent::StatusChanged(_)) {
+                if matches!(
+                    e,
+                    UiEvent::StatusChanged(_) | UiEvent::RoomChanged(_) | UiEvent::Enrolled { .. }
+                ) {
                     refresh_tray(&app).await;
                 }
                 let _ = app.emit("panic-button", panic_button::agent::views::ui_event(&e));
             }
-            Err(RecvError::Lagged(_)) => {}
+            // A missed event may have been a new status or room.
+            Err(RecvError::Lagged(_)) => refresh_tray(&app).await,
             Err(RecvError::Closed) => break,
         }
     }
@@ -499,7 +503,23 @@ fn quit(app: AppHandle, st: State<'_, Shared>) -> Result<(), String> {
     Ok(())
 }
 
-/// Tray: the status line, and admin-only items enabled to match.
+/// The tray's room line (H09). `&` is doubled because a single one marks a
+/// keyboard mnemonic in menu text and would not be shown.
+fn room_line(room: &str) -> String {
+    match room.trim() {
+        "" => "Room: not set".to_owned(),
+        r => format!("Room: {}", r.replace('&', "&&")),
+    }
+}
+
+/// Whether the room line opens the room editor: not before this computer is
+/// in a practice, nor when IT configuration sets the room.
+fn room_editable(status: &Value, config: &Value) -> bool {
+    status["enrolled"].as_bool().unwrap_or(false)
+        && !config["room_locked"].as_bool().unwrap_or(false)
+}
+
+/// Tray: the status line, the room, and admin-only items enabled to match.
 async fn refresh_tray(app: &AppHandle) {
     let st = app.state::<Shared>();
     let Some(h) = st.agent.lock().await.clone() else {
@@ -513,6 +533,12 @@ async fn refresh_tray(app: &AppHandle) {
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.status.set_text(&summary);
         let _ = items.drill.set_enabled(admin);
+        if let Ok(c) = h.call("config", json!({})).await {
+            let _ = items
+                .room
+                .set_text(room_line(c["room"].as_str().unwrap_or_default()));
+            let _ = items.room.set_enabled(room_editable(&s, &c));
+        }
     }
     if let Some(t) = app.tray_by_id("panic-button") {
         let _ = t.set_tooltip(Some(format!("Panic Button - {summary}")));
@@ -521,6 +547,7 @@ async fn refresh_tray(app: &AppHandle) {
 
 struct TrayItems {
     status: MenuItem<tauri::Wry>,
+    room: MenuItem<tauri::Wry>,
     drill: MenuItem<tauri::Wry>,
 }
 
@@ -530,10 +557,11 @@ fn build_tray(app: &AppHandle, quit_in_tray: bool) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "Starting...", false, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open Panic Button", true, None::<&str>)?;
     let mv = MenuItem::with_id(app, "move", "Move button", true, None::<&str>)?;
+    let room = MenuItem::with_id(app, "room", room_line(""), false, None::<&str>)?;
     let drill = MenuItem::with_id(app, "drill", "Run a test alarm", false, None::<&str>)?;
     let about = MenuItem::with_id(app, "about", "About and source", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&status, &sep, &open, &mv, &drill, &about])?;
+    let menu = Menu::with_items(app, &[&status, &sep, &open, &mv, &room, &drill, &about])?;
     if quit_in_tray {
         let q = MenuItem::with_id(app, "quit", "Quit Panic Button", true, None::<&str>)?;
         menu.append(&q)?;
@@ -547,6 +575,10 @@ fn build_tray(app: &AppHandle, quit_in_tray: bool) -> tauri::Result<()> {
             "about" => {
                 windows::show_main(app);
                 let _ = app.emit("panic-button-nav", "about");
+            }
+            "room" => {
+                windows::show_main(app);
+                let _ = app.emit("panic-button-nav", "settings");
             }
             "move" => {
                 let _ = app.emit("panic-button-move", ());
@@ -567,7 +599,11 @@ fn build_tray(app: &AppHandle, quit_in_tray: bool) -> tauri::Result<()> {
             _ => {}
         })
         .build(app)?;
-    app.manage(TrayItems { status, drill });
+    app.manage(TrayItems {
+        status,
+        room,
+        drill,
+    });
     Ok(())
 }
 
@@ -763,6 +799,31 @@ mod tests {
         let app_icon = tauri::include_image!("icons/32x32.png");
         assert_eq!((TRAY_ICON.width(), TRAY_ICON.height()), (32, 32));
         assert_ne!(TRAY_ICON.rgba(), app_icon.rgba());
+    }
+
+    /// H09: the tray shows the room colleagues are sent to, in full.
+    #[test]
+    fn h09_the_tray_shows_the_room() {
+        use super::room_line;
+        assert_eq!(room_line("Consulting Room 4"), "Room: Consulting Room 4");
+        assert_eq!(room_line(" "), "Room: not set");
+        assert_eq!(room_line("Bloods & ECG"), "Room: Bloods && ECG");
+    }
+
+    /// The tray opens the room editor only where the room can be changed.
+    #[test]
+    fn the_tray_room_opens_only_when_it_can_be_changed() {
+        use super::room_editable;
+        use serde_json::json;
+        let editable = |enrolled: bool, locked: bool| {
+            room_editable(
+                &json!({ "enrolled": enrolled }),
+                &json!({ "room_locked": locked }),
+            )
+        };
+        assert!(editable(true, false));
+        assert!(!editable(true, true), "set by IT configuration");
+        assert!(!editable(false, false), "not in a practice yet");
     }
 
     /// After a quit from Settings the watchdog leaves Panic Button stopped,

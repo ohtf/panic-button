@@ -318,6 +318,8 @@ pub enum UiEvent {
         audible: bool,
     },
     StatusChanged(StatusView),
+    /// This device's room changed, by its user or an admin (H09).
+    RoomChanged(String),
     HoldProgress {
         fraction_permille: u16,
     },
