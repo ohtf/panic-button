@@ -380,6 +380,9 @@ def run(a, b, c):
     tab(c, "Status")
     ok = until(lambda: "removed" in c.on("main").text().lower(), 60, None)
     check("C says it was removed from the practice", ok, "" if ok else c.on("main").text()[:300])
+    tab(c, "Settings")
+    ok = until(lambda: c.on("main").js("return document.getElementById('room')?.disabled"), 15, None)
+    check("C's room is read-only after removal (H09)", ok)
     ok = until(lambda: "Consulting Room 6" not in a.on("main").text(), 30, None)
     check("C is gone from A's devices", ok)
 

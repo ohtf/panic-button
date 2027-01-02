@@ -126,6 +126,7 @@ async fn start_agent(app: &AppHandle) -> Result<(), String> {
     .await
     .map_err(err)?;
     h.input(Input::UserDisplay(user_display(name_source))).await;
+    tauri::async_runtime::spawn(watch_tray(app.clone(), h.clone()));
     tauri::async_runtime::spawn(pump_events(app.clone(), h.clone()));
     tauri::async_runtime::spawn(pump_audio(h.clone(), st.audio.clone()));
     tauri::async_runtime::spawn(watch_volume(h.clone(), st.audio_ok, st.volume.clone()));
@@ -134,7 +135,6 @@ async fn start_agent(app: &AppHandle) -> Result<(), String> {
     *slot = Some(h);
     drop(slot);
     let _ = app.emit("panic-button-started", ());
-    refresh_tray(app).await;
     Ok(())
 }
 
@@ -152,16 +152,9 @@ async fn pump_events(app: AppHandle, h: AgentHandle) {
                     UiEvent::JoinRequested { .. } => windows::show_main(&app),
                     _ => {}
                 }
-                if matches!(
-                    e,
-                    UiEvent::StatusChanged(_) | UiEvent::RoomChanged(_) | UiEvent::Enrolled { .. }
-                ) {
-                    refresh_tray(&app).await;
-                }
                 let _ = app.emit("panic-button", panic_button::agent::views::ui_event(&e));
             }
-            // A missed event may have been a new status or room.
-            Err(RecvError::Lagged(_)) => refresh_tray(&app).await,
+            Err(RecvError::Lagged(_)) => {}
             Err(RecvError::Closed) => break,
         }
     }
@@ -503,42 +496,46 @@ fn quit(app: AppHandle, st: State<'_, Shared>) -> Result<(), String> {
     Ok(())
 }
 
-/// The tray's room line (H09). `&` is doubled because a single one marks a
-/// keyboard mnemonic in menu text and would not be shown.
+/// Native menus interpret `&` as a mnemonic and cannot safely display
+/// embedded NULs, tabs or line breaks in a room supplied by another device.
 fn room_line(room: &str) -> String {
-    match room.trim() {
+    let text = room.replace(char::is_control, " ");
+    match text.trim() {
         "" => "Room: not set".to_owned(),
         r => format!("Room: {}", r.replace('&', "&&")),
     }
 }
 
-/// Whether the room line opens the room editor: not before this computer is
-/// in a practice, nor when IT configuration sets the room.
-fn room_editable(status: &Value, config: &Value) -> bool {
-    status["enrolled"].as_bool().unwrap_or(false)
-        && !config["room_locked"].as_bool().unwrap_or(false)
+/// Subscribe before taking the initial snapshot. One task owns all menu
+/// updates, so a slow refresh cannot overwrite a newer room or delay alerts.
+async fn watch_tray(app: AppHandle, h: AgentHandle) {
+    use tokio::sync::broadcast::error::RecvError;
+    let mut rx = h.events();
+    refresh_tray(&app, &h).await;
+    loop {
+        match rx.recv().await {
+            Ok(UiEvent::StatusChanged(_) | UiEvent::RoomChanged(_) | UiEvent::Enrolled { .. })
+            | Err(RecvError::Lagged(_)) => refresh_tray(&app, &h).await,
+            Ok(_) => {}
+            Err(RecvError::Closed) => break,
+        }
+    }
 }
 
-/// Tray: the status line, the room, and admin-only items enabled to match.
-async fn refresh_tray(app: &AppHandle) {
-    let st = app.state::<Shared>();
-    let Some(h) = st.agent.lock().await.clone() else {
-        return;
-    };
-    let Ok(s) = h.call("status", json!({})).await else {
-        return;
-    };
-    let summary = s["summary"].as_str().unwrap_or("Starting").to_owned();
-    let admin = s["admin"].as_bool().unwrap_or(false);
+async fn refresh_tray(app: &AppHandle, h: &AgentHandle) {
+    let s = h.call("status", json!({})).await.unwrap_or(Value::Null);
+    let summary = s["summary"].as_str().unwrap_or("Status unavailable");
     if let Some(items) = app.try_state::<TrayItems>() {
-        let _ = items.status.set_text(&summary);
-        let _ = items.drill.set_enabled(admin);
-        if let Ok(c) = h.call("config", json!({})).await {
-            let _ = items
-                .room
-                .set_text(room_line(c["room"].as_str().unwrap_or_default()));
-            let _ = items.room.set_enabled(room_editable(&s, &c));
-        }
+        let _ = items.status.set_text(summary);
+        let _ = items.drill.set_enabled(s["admin"] == true);
+        let room = s["room"].as_str();
+        let _ = items.room.set_text(
+            room.map(room_line)
+                .unwrap_or_else(|| "Room: unavailable".into()),
+        );
+        let _ = items
+            .room
+            .set_enabled(room.is_some() && s["room_editable"] == true);
     }
     if let Some(t) = app.tray_by_id("panic-button") {
         let _ = t.set_tooltip(Some(format!("Panic Button - {summary}")));
@@ -557,7 +554,7 @@ fn build_tray(app: &AppHandle, quit_in_tray: bool) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "Starting...", false, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Open Panic Button", true, None::<&str>)?;
     let mv = MenuItem::with_id(app, "move", "Move button", true, None::<&str>)?;
-    let room = MenuItem::with_id(app, "room", room_line(""), false, None::<&str>)?;
+    let room = MenuItem::with_id(app, "room", "Room: unavailable", false, None::<&str>)?;
     let drill = MenuItem::with_id(app, "drill", "Run a test alarm", false, None::<&str>)?;
     let about = MenuItem::with_id(app, "about", "About and source", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
@@ -808,22 +805,7 @@ mod tests {
         assert_eq!(room_line("Consulting Room 4"), "Room: Consulting Room 4");
         assert_eq!(room_line(" "), "Room: not set");
         assert_eq!(room_line("Bloods & ECG"), "Room: Bloods && ECG");
-    }
-
-    /// The tray opens the room editor only where the room can be changed.
-    #[test]
-    fn the_tray_room_opens_only_when_it_can_be_changed() {
-        use super::room_editable;
-        use serde_json::json;
-        let editable = |enrolled: bool, locked: bool| {
-            room_editable(
-                &json!({ "enrolled": enrolled }),
-                &json!({ "room_locked": locked }),
-            )
-        };
-        assert!(editable(true, false));
-        assert!(!editable(true, true), "set by IT configuration");
-        assert!(!editable(false, false), "not in a practice yet");
+        assert_eq!(room_line("Desk_1\0West\tWing\n"), "Room: Desk_1 West Wing");
     }
 
     /// After a quit from Settings the watchdog leaves Panic Button stopped,

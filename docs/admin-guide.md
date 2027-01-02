@@ -46,7 +46,9 @@ If you are adding one computer and both are on the practice network, you do not 
 
 The room is what colleagues see in the alert, so make sure it matches the sign on the door. On the Admin tab, click Edit next to a computer to change its name or room. The change reaches the computer the next time it is on.
 
-Staff can check the room on their own computer by clicking the Panic Button icon by the clock. Clicking the room there opens the Settings tab, where they can change it. If your IT provider has set the room for a computer, nobody can change it in Panic Button.
+Open the Panic Button menu by the clock to check this computer's room. If it says "Room: not set", colleagues will have no room name in the alert. Select the room to open Settings, enter the name on the door and click **Save room**.
+
+The room is read-only if your IT provider set it or the computer has no valid practice membership. If the room is wrong and you cannot change it, contact your Practice Admin or IT provider.
 
 ## Removing a computer
 

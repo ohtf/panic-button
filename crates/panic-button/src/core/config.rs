@@ -84,6 +84,8 @@ pub struct EffectiveConfig {
     pub profile: Profile,
     pub label: String,
     pub room: String,
+    /// Machine configuration or policy takes precedence over room edits.
+    pub room_locked: bool,
     pub hold_ms: u32,
     pub cue_mode: CueMode,
     pub sound_pattern: SoundPattern,
@@ -146,6 +148,7 @@ impl EffectiveConfig {
             profile: local.profile,
             label: local.label.clone(),
             room: local.room.clone(),
+            room_locked: local.room_locked,
             hold_ms,
             cue_mode,
             sound_pattern,

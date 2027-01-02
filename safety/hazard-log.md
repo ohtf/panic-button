@@ -115,7 +115,9 @@ Where the evidence is:
 
 - Built: room asked at first run (GUI run-through); room in Settings; rooms in the admin's device list, with changes shown as "Changing to" until the computer confirms; the person's name in the alert (or, with `user_display_source = room_only`, the computer's name).
 - Built (2027-01-01): the tray menu shows this computer's room, or "not set", and follows changes by the person or an admin. `h09_room_changes_are_announced_on_the_device` checks the change event. `h09_the_tray_shows_the_room` checks the text.
+- Updated (2027-01-02): the tray reads the effective room and editing permission together, separately from alarm notifications. `h09_only_members_can_edit_an_unlocked_room_from_the_tray` checks membership, removal and the IT lock. Settings follows changes while preserving an unsaved edit unless editing is no longer allowed.
 - Manual check (2027-01-01): in the Linux app, the menu exported over D-Bus showed a room with `&` and `_` correctly after a change, and was disabled when configuration set the room.
+- Manual check (2027-01-02): on a private Linux session bus, the tray followed edits and clearing the room, displayed an embedded NUL as a space and opened the hidden window. The room was disabled before enrolment and when set by IT. The GUI run-through checks the Settings field after removal.
 - Not yet shown: the tray menu on a real Linux, Windows or macOS desktop (R33).
 - Not built: confirming the room at sign-in (post-v1).
 

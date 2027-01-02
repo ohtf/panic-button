@@ -13,6 +13,8 @@ export interface Status {
   device_short: string;
   admin: boolean;
   enrolled: boolean;
+  room: string;
+  room_editable: boolean;
   practice: string | null;
   level: Level | null;
   summary: string | null;

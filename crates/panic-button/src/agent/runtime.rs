@@ -351,7 +351,7 @@ impl Runtime {
                     "volume_pct": c.volume_pct,
                     "relay_urls": c.relay_urls,
                     "label_locked": self.local.label_locked,
-                    "room_locked": self.local.room_locked,
+                    "room_locked": c.room_locked,
                 }))
             }
             "audit.export" => {
@@ -383,7 +383,7 @@ impl Runtime {
             }
             "device.set_room" | "device.set_label" => {
                 let (key, locked) = if method == "device.set_room" {
-                    ("room", self.local.room_locked)
+                    ("room", self.core.config().room_locked)
                 } else {
                     ("label", self.local.label_locked)
                 };

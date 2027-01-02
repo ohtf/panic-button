@@ -715,8 +715,7 @@ fn admin_assigns_label_and_room() {
     assert_eq!(heard(&w, 0, 2).1, "Room 2");
 }
 
-/// H09: a device announces its own room change, so the tray never shows an old
-/// room. It says nothing when the room stays the same or is locked.
+/// H09: the tray follows this device's effective room and IT lock.
 #[test]
 fn h09_room_changes_are_announced_on_the_device() {
     let mut w = World::new(WorldSpec::flat(3, 23));
@@ -763,10 +762,55 @@ fn h09_room_changes_are_announced_on_the_device() {
         l.room = "Reception".into();
         l.room_locked = true;
     });
-    let before = rooms(&w, 2).len();
+    assert_eq!(rooms(&w, 2), ["Reception"]);
     assign(&mut w, 2, None, Some("Elsewhere"));
     assert_eq!(w.core(2).expect("core").config().room, "Reception");
-    assert_eq!(rooms(&w, 2).len(), before);
+    assert_eq!(rooms(&w, 2), ["Reception"]);
+
+    w.configure(1, |l| {
+        l.room = "Room 2".into();
+        l.room_locked = true;
+    });
+    assert_eq!(rooms(&w, 1), ["Consulting Room 4", "Room 2", "Room 2"]);
+    w.configure(1, |l| l.room_locked = false);
+    assert_eq!(rooms(&w, 1).len(), 4, "unlock without a room change");
+}
+
+/// H09: removal leaves a practice record, but no valid membership.
+#[test]
+fn h09_only_members_can_edit_an_unlocked_room_from_the_tray() {
+    let mut spec = WorldSpec::flat(3, 24);
+    spec.nodes[2].enrolled = false;
+    let mut w = World::new(spec);
+    w.run_until(WARMUP);
+    let status = |w: &World, i| {
+        panic_button::agent::views::status(
+            w.core(i).expect("core"),
+            panic_button::core::Mono(w.now),
+            w.wall_of(i),
+        )
+    };
+    assert_eq!(status(&w, 0)["room_editable"], true, "admin");
+    assert_eq!(status(&w, 1)["room_editable"], true, "member");
+    assert_eq!(status(&w, 2)["room_editable"], false, "before enrolment");
+    w.configure(0, |l| {
+        l.room = "Reception".into();
+        l.room_locked = true;
+    });
+    assert_eq!(status(&w, 0)["room"], "Reception");
+    assert_eq!(status(&w, 0)["room_editable"], false, "locked by IT");
+    w.act_now(
+        0,
+        UserAction::Revoke {
+            device: w.device_id(1),
+            cascade: false,
+            reason: "Removed".into(),
+        },
+    );
+    w.run_for(5_000);
+    let removed = status(&w, 1);
+    assert_eq!(removed["enrolled"], true);
+    assert_eq!(removed["room_editable"], false, "removed from practice");
 }
 
 fn join_codes(w: &World, node: usize) -> Vec<String> {
