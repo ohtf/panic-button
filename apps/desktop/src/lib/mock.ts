@@ -32,6 +32,10 @@ const status: Status = {
   device_short: "aaaaaaaa",
   admin: true,
   enrolled: scenario !== "firstrun",
+  room: "Reception",
+  get room_editable() {
+    return this.enrolled;
+  },
   practice: "Riverside Surgery",
   level: scenario === "red" ? "red" : scenario === "amber" ? "amber" : "green",
   summary:
@@ -131,7 +135,7 @@ function endHold(triggered: boolean) {
   event({ type: "hold_ended" });
   if (triggered && practice) event({ type: "practice_complete" });
   if (triggered && !practice) {
-    const own = alarm({ own: true, room: "Reception", user: "Jane Smith", raised_at: Date.now(), delivered: 0 });
+    const own = alarm({ own: true, room: status.room, user: "Jane Smith", raised_at: Date.now(), delivered: 0 });
     alarms.unshift(own);
     event({ type: "sender_panel", alarm: own, phase: "requested" });
     setTimeout(() => {
@@ -195,6 +199,10 @@ export const mock = {
       case "join_with_token":
         status.enrolled = true;
         return null;
+      case "set_room":
+        status.room = String(args.room).trim();
+        event({ type: "room_changed", room: status.room });
+        return null;
       case "start_join":
         join.joining = true;
         // An admin approves a few seconds later.
@@ -227,7 +235,7 @@ export const mock = {
             device_short: status.device_short,
             this_device: true,
             label: "RECEPTION-1",
-            room: "Reception",
+            room: status.room,
             pending_label: null,
             pending_room: null,
             user: "Jane Smith",
@@ -334,7 +342,7 @@ export const mock = {
       case "config":
         return {
           label: "RECEPTION-1",
-          room: "Reception",
+          room: status.room,
           hold_ms: 1500,
           cue_mode: "soft",
           sound_pattern: "A",

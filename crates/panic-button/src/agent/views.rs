@@ -21,9 +21,15 @@ fn level(l: StatusLevel) -> &'static str {
 pub fn status(core: &Core, _now: Mono, wall: u64) -> Value {
     let st = core.status();
     let me = core.device_id();
+    // A removed device still has its practice record. Only a current
+    // member can use the tray's room editor (H09).
+    let role = core.trust().and_then(|t| t.role(&me, wall));
+    let config = core.config();
     json!({
         "device": me.to_hex(),
-        "admin": core.trust().is_some_and(|t| t.is_admin(&me, wall)),
+        "admin": role == Some(Role::Admin),
+        "room": config.room,
+        "room_editable": role.is_some() && !config.room_locked,
         "device_short": core.device_id().short(),
         "enrolled": core.is_enrolled(),
         "practice": core.practice().map(|p| p.name.clone()),
@@ -148,6 +154,7 @@ pub fn ui_event(e: &UiEvent) -> Value {
             "direct": st.direct,
             "via_relay": st.via_relay,
         }),
+        UiEvent::RoomChanged(room) => json!({"type": "room_changed", "room": room}),
         UiEvent::HoldProgress { fraction_permille } => {
             json!({"type": "hold_progress", "fraction": f64::from(*fraction_permille) / 1000.0})
         }

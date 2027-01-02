@@ -715,6 +715,104 @@ fn admin_assigns_label_and_room() {
     assert_eq!(heard(&w, 0, 2).1, "Room 2");
 }
 
+/// H09: the tray follows this device's effective room and IT lock.
+#[test]
+fn h09_room_changes_are_announced_on_the_device() {
+    let mut w = World::new(WorldSpec::flat(3, 23));
+    w.run_until(WARMUP);
+    let rooms = |w: &World, node: usize| -> Vec<String> {
+        w.ui_events(node)
+            .filter_map(|(_, e)| match e {
+                UiEvent::RoomChanged(r) => Some(r.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let assign = |w: &mut World, node: usize, label: Option<&str>, room: Option<&str>| {
+        let device = w.device_id(node);
+        w.act_now(
+            0,
+            UserAction::AssignDeviceSettings {
+                device,
+                label: label.map(Into::into),
+                room: room.map(Into::into),
+            },
+        );
+        w.run_for(25_000);
+    };
+    assign(&mut w, 1, None, Some("Consulting Room 4"));
+    assert_eq!(rooms(&w, 1), ["Consulting Room 4"]);
+    assert!(rooms(&w, 0).is_empty(), "only the device that moved");
+
+    // A new name alone, or the same room again, is not a room change.
+    assign(&mut w, 1, Some("ROOM4-PC"), None);
+    assign(&mut w, 1, None, Some("Consulting Room 4"));
+    assert_eq!(rooms(&w, 1).len(), 1);
+
+    w.act_now(
+        1,
+        UserAction::SetOwnSettings {
+            label: None,
+            room: Some("Room 2".into()),
+        },
+    );
+    assert_eq!(rooms(&w, 1), ["Consulting Room 4", "Room 2"]);
+
+    w.configure(2, |l| {
+        l.room = "Reception".into();
+        l.room_locked = true;
+    });
+    assert_eq!(rooms(&w, 2), ["Reception"]);
+    assign(&mut w, 2, None, Some("Elsewhere"));
+    assert_eq!(w.core(2).expect("core").config().room, "Reception");
+    assert_eq!(rooms(&w, 2), ["Reception"]);
+
+    w.configure(1, |l| {
+        l.room = "Room 2".into();
+        l.room_locked = true;
+    });
+    assert_eq!(rooms(&w, 1), ["Consulting Room 4", "Room 2", "Room 2"]);
+    w.configure(1, |l| l.room_locked = false);
+    assert_eq!(rooms(&w, 1).len(), 4, "unlock without a room change");
+}
+
+/// H09: removal leaves a practice record, but no valid membership.
+#[test]
+fn h09_only_members_can_edit_an_unlocked_room_from_the_tray() {
+    let mut spec = WorldSpec::flat(3, 24);
+    spec.nodes[2].enrolled = false;
+    let mut w = World::new(spec);
+    w.run_until(WARMUP);
+    let status = |w: &World, i| {
+        panic_button::agent::views::status(
+            w.core(i).expect("core"),
+            panic_button::core::Mono(w.now),
+            w.wall_of(i),
+        )
+    };
+    assert_eq!(status(&w, 0)["room_editable"], true, "admin");
+    assert_eq!(status(&w, 1)["room_editable"], true, "member");
+    assert_eq!(status(&w, 2)["room_editable"], false, "before enrolment");
+    w.configure(0, |l| {
+        l.room = "Reception".into();
+        l.room_locked = true;
+    });
+    assert_eq!(status(&w, 0)["room"], "Reception");
+    assert_eq!(status(&w, 0)["room_editable"], false, "locked by IT");
+    w.act_now(
+        0,
+        UserAction::Revoke {
+            device: w.device_id(1),
+            cascade: false,
+            reason: "Removed".into(),
+        },
+    );
+    w.run_for(5_000);
+    let removed = status(&w, 1);
+    assert_eq!(removed["enrolled"], true);
+    assert_eq!(removed["room_editable"], false, "removed from practice");
+}
+
 fn join_codes(w: &World, node: usize) -> Vec<String> {
     w.ui_events(node)
         .filter_map(|(_, e)| match e {

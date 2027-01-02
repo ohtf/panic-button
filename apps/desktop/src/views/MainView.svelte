@@ -25,10 +25,7 @@ settings, admin and about; or first run if this computer is not set up.
   let quitAsk = $state(false);
 
   let room = $state("");
-  // The room as the agent last reported it. The field follows it (an admin
-  // may change the room) unless the person is typing a new one.
-  let agentRoom = "";
-  let roomSaved = $state(false);
+  let savedRoom = $state<string | null>(null);
   let kitPath = $state("");
   let kitPass = $state("");
   let recovering = $state(false);
@@ -76,11 +73,12 @@ settings, admin and about; or first run if this computer is not set up.
       }
       if (!info.running) return;
       const [s, p, a, c] = await Promise.all([api.status(), api.peers(), api.alarms(), api.config()]);
+      // Follow an admin's change without replacing an unsaved draft. A
+      // policy lock always shows the room that will be sent with an alarm.
+      if (!status || room === status.room || !s.room_editable) room = s.room;
       status = s;
       peers = p.filter((x) => x.member).sort((x, y) => (x.room ?? "").localeCompare(y.room ?? ""));
       alarms = a.sort((x, y) => y.raised_at - x.raised_at);
-      if (!cfg || room === agentRoom) room = c.room;
-      agentRoom = c.room;
       cfg = c;
     } catch (e) {
       error = String(e);
@@ -90,9 +88,12 @@ settings, admin and about; or first run if this computer is not set up.
   async function saveRoom() {
     error = "";
     try {
-      await api.setRoom(room);
-      roomSaved = true;
-      setTimeout(() => (roomSaved = false), 2500);
+      const draft = room;
+      await api.setRoom(draft);
+      if (room !== draft) return;
+      room = draft.trim();
+      savedRoom = room;
+      setTimeout(() => (savedRoom = null), 2500);
     } catch (e) {
       error = String(e);
     }
@@ -113,7 +114,7 @@ settings, admin and about; or first run if this computer is not set up.
           joins = [...joins.filter((j) => j.device !== e.device), e];
           tab = "admin";
         }
-        if (e.type.startsWith("alarm_")) refresh();
+        if (e.type === "room_changed" || e.type.startsWith("alarm_")) refresh();
       }),
       api.onNav((t) => {
         if (t === "quit") quitAsk = true;
@@ -235,15 +236,23 @@ settings, admin and about; or first run if this computer is not set up.
           <h1>Settings</h1>
           <div class="field narrow">
             <label for="room">Room</label>
-            <input id="room" bind:value={room} disabled={cfg?.room_locked} />
+            <input id="room" bind:value={room} disabled={!status?.room_editable} />
             <span class="hint">
-              {cfg?.room_locked
-                ? "Set by this computer's IT configuration."
-                : "Shown to colleagues when you call for help."}
+              {#if cfg?.room_locked}
+                Set by this computer's IT configuration.
+              {:else if !status?.room_editable}
+                This computer needs a valid practice membership to change its room.
+              {:else}
+                Shown to colleagues when you call for help.
+              {/if}
             </span>
           </div>
-          <button class="btn primary" onclick={saveRoom} disabled={cfg?.room_locked}>Save room</button>
-          {#if roomSaved}<span class="saved" role="status">Saved</span>{/if}
+          <div class="room-actions">
+            <button class="btn primary" onclick={saveRoom} disabled={!status?.room_editable}>Save room</button>
+            {#if status?.room_editable && savedRoom === room && room === status.room}
+              <span class="saved" role="status">Saved</span>
+            {/if}
+          </div>
           <h2>Alarm</h2>
           <dl>
             <dt>Hold time</dt>
@@ -482,6 +491,10 @@ settings, admin and about; or first run if this computer is not set up.
   .recover summary {
     cursor: pointer;
     font-weight: 600;
+  }
+
+  .room-actions {
+    margin-bottom: 20px;
   }
 
   .saved {

@@ -131,7 +131,7 @@ Icon shows the status colour and shape. Menu:
 - Status line (disabled item): "Connected to 14 devices"
 - Open Panic Button (main window: status details, history, settings)
 - Move button
-- Room: Consulting Room 4 (opens room editor if allowed)
+- Room: Consulting Room 4 (opens Settings). Enable it only for current practice members whose room is not set by IT. Show "Room: not set" for an empty room and "Room: unavailable" until the agent reports it. Follow changes by the person or an admin without delaying alarm notifications (H09).
 - Run test (admin only): runs a drill now
 - Admin (admin only)
 - About and source (AGPL)

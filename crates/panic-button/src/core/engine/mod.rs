@@ -609,14 +609,20 @@ impl Core {
             .as_ref()
             .map(|c| c.settings.clone())
             .unwrap_or_default();
-        self.cfg = EffectiveConfig::resolve(&self.local, &practice);
+        let next = EffectiveConfig::resolve(&self.local, &practice);
+        let previous = std::mem::replace(&mut self.cfg, next);
         if let Some(own) = &self.own_settings {
             if let Some(l) = own.label.as_ref().filter(|_| !self.local.label_locked) {
                 self.cfg.label = l.clone();
             }
-            if let Some(r) = own.room.as_ref().filter(|_| !self.local.room_locked) {
+            if let Some(r) = own.room.as_ref().filter(|_| !self.cfg.room_locked) {
                 self.cfg.room = r.clone();
             }
+        }
+        // Compare the effective room after applying the policy and any saved
+        // assignment. A lock change alone also changes the tray action (H09).
+        if previous.room != self.cfg.room || previous.room_locked != self.cfg.room_locked {
+            self.ui(UiEvent::RoomChanged(self.cfg.room.clone()));
         }
     }
 

@@ -13,6 +13,8 @@ export interface Status {
   device_short: string;
   admin: boolean;
   enrolled: boolean;
+  room: string;
+  room_editable: boolean;
   practice: string | null;
   level: Level | null;
   summary: string | null;
@@ -166,6 +168,7 @@ export type PanicButtonEvent =
       direct: number;
       via_relay: number;
     }
+  | { type: "room_changed"; room: string }
   | { type: "hold_progress"; fraction: number }
   | { type: "hold_ended" }
   | { type: "near_miss"; duration_ms: number }

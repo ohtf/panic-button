@@ -318,6 +318,8 @@ pub enum UiEvent {
         audible: bool,
     },
     StatusChanged(StatusView),
+    /// This device's effective room or its configuration lock changed (H09).
+    RoomChanged(String),
     HoldProgress {
         fraction_permille: u16,
     },
